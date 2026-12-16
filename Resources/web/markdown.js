@@ -366,7 +366,17 @@ function inlineNodeStyles(sourceNode, cloneNode, win, depth = 0) {
   if (depth > 40) return;
 
   const tag = sourceNode.tagName.toLowerCase();
-  if (tag === 'script' || tag === 'noscript' || tag === 'iframe') {
+  if (
+    tag === 'script' ||
+    tag === 'noscript' ||
+    tag === 'iframe' ||
+    tag === 'head' ||
+    tag === 'link' ||
+    tag === 'meta' ||
+    tag === 'style' ||
+    tag === 'title' ||
+    tag === 'base'
+  ) {
     cloneNode.remove();
     return;
   }
@@ -489,29 +499,24 @@ export async function captureElementToPngDataUrl(
     `</svg>`,
   ].join('');
 
-  const svgBlob = new Blob([svgMarkup], { type: 'image/svg+xml;charset=utf-8' });
-  const svgUrl = URL.createObjectURL(svgBlob);
+  const svgUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`;
 
-  try {
-    const img = await new Promise((resolve, reject) => {
-      const image = new Image();
-      image.decoding = 'async';
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error('SVG DOM 渲染失败，可能存在跨域资源限制'));
-      image.src = svgUrl;
-    });
+  const img = await new Promise((resolve, reject) => {
+    const image = new Image();
+    image.decoding = 'async';
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('SVG DOM 渲染失败，可能存在跨域资源限制'));
+    image.src = svgUrl;
+  });
 
-    const scale = Math.min(window.devicePixelRatio || 1, 2);
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(captureWidth * scale);
-    canvas.height = Math.round(captureHeight * scale);
-    const ctx = canvas.getContext('2d');
-    ctx.scale(scale, scale);
-    ctx.fillStyle = computedBg;
-    ctx.fillRect(0, 0, captureWidth, captureHeight);
-    ctx.drawImage(img, 0, 0, captureWidth, captureHeight);
-    return canvas.toDataURL('image/png');
-  } finally {
-    URL.revokeObjectURL(svgUrl);
-  }
+  const scale = Math.min(window.devicePixelRatio || 1, 2);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(captureWidth * scale);
+  canvas.height = Math.round(captureHeight * scale);
+  const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
+  ctx.fillStyle = computedBg;
+  ctx.fillRect(0, 0, captureWidth, captureHeight);
+  ctx.drawImage(img, 0, 0, captureWidth, captureHeight);
+  return canvas.toDataURL('image/png');
 }

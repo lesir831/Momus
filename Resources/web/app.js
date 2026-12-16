@@ -1739,7 +1739,7 @@ class MomusApp {
                 ? `<div class="feedback-ann-list">
                     ${anns
                       .map((a, idx) => {
-                        const tag = a.index != null ? `#${a.index}` : `#${idx + 1}`;
+                        const tag = a.type === 'pin' && a.index != null ? `P${a.index}` : `#${idx + 1}`;
                         const note = a.label ? a.label : `[${a.type}]`;
                         return `<div class="feedback-ann-item">
                           <span class="feedback-ann-dot" style="background:${escapeHtml(

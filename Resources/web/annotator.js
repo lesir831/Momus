@@ -922,7 +922,7 @@ export class AnnotationStudio {
 
     this.els.annotationList.innerHTML = this.shapes
       .map((s, idx) => {
-        const tag = s.type === 'pin' ? `#${s.index}` : `#${idx + 1}`;
+        const tag = s.type === 'pin' ? `P${s.index}` : `#${idx + 1}`;
         const pos =
           typeof s.x === 'number' && typeof s.y === 'number'
             ? `${Math.round(s.x * 100)}%, ${Math.round(s.y * 100)}%`

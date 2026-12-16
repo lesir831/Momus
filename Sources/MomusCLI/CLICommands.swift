@@ -188,13 +188,14 @@ final class CLIRunner {
         )
         let created = try await client.createTask(req)
         let attached = try await attachArtifacts(taskId: created.task.id, round: created.task.currentRound, specs: opts.artifacts)
+        let latestTask = (try? await client.getTaskDetail(taskId: created.task.id).task) ?? created.task
 
         let reviewUrl = created.reviewUrl ?? "\(invocation.serverURL)/tasks/\(created.task.id)"
         let lanUrls = await buildLANReviewURLs(taskId: created.task.id)
 
         let baseOutput = CLISubmitOutput(
             mode: "new_task",
-            task: created.task,
+            task: latestTask,
             reviewUrl: reviewUrl,
             lanReviewUrls: lanUrls,
             artifacts: attached,
@@ -244,13 +245,14 @@ final class CLIRunner {
         )
         let updated = try await client.advanceRound(taskId: opts.taskId, payload: req)
         let attached = try await attachArtifacts(taskId: updated.task.id, round: updated.task.currentRound, specs: opts.artifacts)
+        let latestTask = (try? await client.getTaskDetail(taskId: updated.task.id).task) ?? updated.task
 
         let reviewUrl = updated.reviewUrl ?? "\(invocation.serverURL)/tasks/\(updated.task.id)"
         let lanUrls = await buildLANReviewURLs(taskId: updated.task.id)
 
         let baseOutput = CLISubmitOutput(
             mode: "new_round",
-            task: updated.task,
+            task: latestTask,
             reviewUrl: reviewUrl,
             lanReviewUrls: lanUrls,
             artifacts: attached,
