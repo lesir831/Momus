@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Momus · 智能体交付交互验收工作台</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cpath d='M7 22V10h3.6l5.4 7.4L21.4 10H25v12h-3.2v-7.2L16.6 22h-1.2l-5.2-7.2V22H7z' fill='%23fff'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/momus-ui/styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <!-- Left Sidebar: Daemon Health + Task List -->
+      <aside id="sidebar" class="sidebar" aria-label="验收任务列表">
+        <div class="sidebar-header">
+          <div class="brand-row">
+            <a href="/" class="brand-link" id="brand-home-link">
+              <span class="brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 28 28" width="22" height="22" fill="none">
+                  <rect width="28" height="28" rx="7" fill="currentColor" opacity="0.16" />
+                  <path
+                    d="M6.5 20V8.5h3.1l4.4 6.2 4.4-6.2h3.1V20h-2.9v-6.6L14.5 19h-1l-4.1-5.6V20H6.5Z"
+                    fill="currentColor"
+                  />
+                </svg>
+              </span>
+              <span class="brand-text">
+                <span class="brand-name">Momus</span>
+                <span class="brand-sub">交互验收工作台</span>
+              </span>
+            </a>
+            <div class="brand-actions">
+              <button
+                type="button"
+                id="theme-toggle"
+                class="icon-btn"
+                title="切换深色 / 浅色主题"
+                aria-label="切换深色 / 浅色主题"
+              ></button>
+              <button
+                type="button"
+                id="sidebar-close-btn"
+                class="icon-btn mobile-only"
+                title="关闭侧边栏"
+                aria-label="关闭侧边栏"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+
+          <div id="health-bar" class="health-card" title="MomusDaemon 实时内存与状态">
+            <div class="health-top">
+              <span id="sse-indicator" class="sse-pill" data-state="connecting">
+                <span class="status-dot"></span>
+                <span id="sse-label">连接中</span>
+              </span>
+              <span id="daemon-memory" class="memory-pill mono">内存 -- MB</span>
+            </div>
+            <div class="health-bottom">
+              <span id="daemon-workers" class="health-stat">采集 0 · 预览 0</span>
+              <button
+                type="button"
+                id="daemon-addr"
+                class="health-addr mono"
+                title="点击复制访问地址"
+              >
+                127.0.0.1:7890
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="sidebar-filters">
+          <div class="search-box">
+            <span class="search-icon" aria-hidden="true">⌕</span>
+            <input
+              type="search"
+              id="task-search"
+              class="search-input"
+              placeholder="搜索任务、项目、Agent 或 Session…"
+              autocomplete="off"
+            />
+          </div>
+
+          <div id="status-pills" class="status-pills" role="tablist" aria-label="状态筛选">
+            <button type="button" class="filter-pill active" data-status="">全部</button>
+            <button type="button" class="filter-pill" data-status="pending_review">待验收</button>
+            <button type="button" class="filter-pill" data-status="changes_requested">需修改</button>
+            <button type="button" class="filter-pill" data-status="approved">已通过</button>
+            <button type="button" class="filter-pill" data-status="archived">已归档</button>
+          </div>
+
+          <div class="dropdown-filters">
+            <select id="project-filter" class="filter-select" aria-label="按项目筛选">
+              <option value="">全部项目</option>
+            </select>
+            <select id="agent-filter" class="filter-select" aria-label="按智能体筛选">
+              <option value="">全部 Agent</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="task-list" class="task-list" role="list"></div>
+      </aside>
+
+      <!-- Mobile backdrop for drawers -->
+      <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
+
+      <!-- Center Workspace -->
+      <main id="workspace" class="workspace" aria-label="任务验收工作区">
+        <!-- Empty / Welcome State -->
+        <div id="welcome-view" class="welcome-view">
+          <div class="welcome-topbar mobile-only">
+            <button type="button" class="btn btn-sm btn-subtle" data-open-sidebar="1">☰ 任务列表</button>
+          </div>
+          <div class="welcome-card">
+            <div class="welcome-mark">
+              <svg viewBox="0 0 40 40" width="38" height="38" fill="none">
+                <rect width="40" height="40" rx="10" fill="currentColor" opacity="0.14" />
+                <path
+                  d="M9.5 29V12h4.4l6.1 8.8L26.1 12h4.4v17h-4.1v-9.4L20.7 27.6h-1.4l-5.7-8V29H9.5Z"
+                  fill="currentColor"
+                />
+              </svg>
+            </div>
+            <h1 class="welcome-title">Momus 交互式视觉验收工作台</h1>
+            <p class="welcome-subtitle">
+              从左侧选择一条智能体提交的任务，即可实时远程操控 iOS 模拟器 / macOS 应用、交互式预览网页源码、查看图片/视频/文档、上传参考附件（标注为「我上传」），并截图圈选批注后自动回传原会话。
+            </p>
+            <div id="welcome-endpoints" class="welcome-endpoints"></div>
+            <div class="welcome-cli-box">
+              <div class="welcome-cli-label">快速提交验收任务（Coding Agent CLI）</div>
+              <pre class="mono"><code>momus submit --task "优化登录页卡片间距" --web ./dist --wait</code></pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- Active Task Detail Workspace -->
+        <div id="task-workspace" class="task-workspace hidden">
+          <header class="task-header">
+            <div class="task-header-main">
+              <div class="task-title-row">
+                <button
+                  type="button"
+                  class="icon-btn mobile-only"
+                  data-open-sidebar="1"
+                  title="打开任务列表"
+                >
+                  ☰
+                </button>
+                <h1 id="task-title" class="task-title"></h1>
+                <span id="task-status-badge" class="status-pill"></span>
+              </div>
+              <div id="task-meta-row" class="task-meta-row"></div>
+              <div id="task-note-row" class="task-note-row hidden"></div>
+            </div>
+
+            <div class="task-header-actions">
+              <select id="round-select" class="round-select" aria-label="轮次筛选"></select>
+              <button type="button" id="upload-btn" class="btn btn-sm btn-subtle">
+                ↑ 上传附件
+              </button>
+              <input type="file" id="upload-input" multiple class="hidden" />
+              <button type="button" id="approve-btn" class="btn btn-sm btn-success">
+                ✓ 验收通过
+              </button>
+              <button type="button" id="archive-btn" class="btn btn-sm btn-ghost">归档</button>
+              <button
+                type="button"
+                id="delete-task-btn"
+                class="icon-btn icon-btn-danger"
+                title="删除此任务及其附件"
+                aria-label="删除任务"
+              >
+                ⌫
+              </button>
+              <button
+                type="button"
+                id="feedback-drawer-btn"
+                class="btn btn-sm btn-ghost tablet-only"
+              >
+                反馈 <span id="feedback-drawer-count" class="count-chip">0</span>
+              </button>
+            </div>
+          </header>
+
+          <!-- Streaming Upload Progress Queue -->
+          <div id="upload-queue" class="upload-queue hidden"></div>
+
+          <!-- Artifact Strip -->
+          <section class="artifact-strip-wrap" aria-label="任务交付物与附件">
+            <div id="artifact-strip" class="artifact-strip"></div>
+          </section>
+
+          <!-- Interactive Viewer Stage -->
+          <section id="viewer-stage" class="viewer-stage" aria-label="交付物预览与交互舞台"></section>
+
+          <!-- Drag & Drop Overlay -->
+          <div id="dropzone-overlay" class="dropzone-overlay hidden">
+            <div class="dropzone-box">
+              <div class="dropzone-icon">↑</div>
+              <div class="dropzone-title">释放以上传附件到当前任务，标注为「我上传」</div>
+              <div class="dropzone-desc">支持图片、视频、Markdown、HTML 与任意文件 · 流式直传零卡顿</div>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- Right Panel: Feedback & Round History -->
+      <aside id="feedback-panel" class="feedback-panel hidden" aria-label="验收反馈与轮次历史">
+        <div class="feedback-panel-header">
+          <div class="feedback-panel-title-wrap">
+            <h2 class="panel-title">反馈与轮次记录</h2>
+            <span id="feedback-count-badge" class="count-chip">0</span>
+          </div>
+          <div class="feedback-panel-actions">
+            <button type="button" id="quick-feedback-btn" class="btn btn-xs btn-subtle">
+              + 文字反馈
+            </button>
+            <button
+              type="button"
+              id="feedback-close-btn"
+              class="icon-btn tablet-only"
+              title="关闭反馈面板"
+              aria-label="关闭反馈面板"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+        <div id="feedback-list" class="feedback-list"></div>
+      </aside>
+    </div>
+
+    <!-- Fullscreen Modals & Overlays -->
+    <div id="annotation-studio-mount" class="hidden"></div>
+    <div id="lightbox-mount" class="hidden"></div>
+    <div id="modal-mount" class="hidden"></div>
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <script type="module" src="/momus-ui/app.js"></script>
+  </body>
+</html>
