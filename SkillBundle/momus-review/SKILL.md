@@ -1,6 +1,6 @@
 ---
 name: momus-review
-description: 通过 momus CLI 将编码智能体的开发成果（iOS 模拟器实时交互、macOS 应用实时交互、Web 源码/页面预览、截图图片、录屏视频、Markdown 文档与任意文件）提交至 Momus 网页端供人类可视化验收、截图批注、上传参考附件（「我上传」），并自动接收带标注截图与修改意见回传，完成多轮验收闭环。适用于 UI/页面联调、App 视觉验收、设计稿核对、Demo 展示及任何需要人类直观审阅并迭代修改的任务。
+description: 通过 momus CLI 将编码智能体的开发成果（iOS 模拟器实时交互、macOS 应用实时交互、Web 源码/页面预览、截图图片、录屏视频、Markdown 文档与任意文件）提交至 Momus 网页端供人类可视化验收、截图批注、上传参考附件（「我上传」），并通过 momus wait / momus feedback 接收带标注截图与修改意见，完成多轮验收闭环。适用于 UI/页面联调、App 视觉验收、设计稿核对、Demo 展示及任何需要人类直观审阅并迭代修改的任务。
 ---
 
 # 使用 Momus 进行成果可视化验收闭环
@@ -13,11 +13,11 @@ description: 通过 momus CLI 将编码智能体的开发成果（iOS 模拟器�
 
 ## 一、提交新验收任务的 4 项必填元信息约束
 
-创建新任务（`momus submit` 不带 `--task-id`）时，每条任务在网页端都会直接展示给审阅者并用于反向回传反馈，因此必须满足以下 4 项约束：
+创建新任务（`momus submit` 不带 `--task-id`）时，每条任务在网页端都会直接展示给审阅者并与当前智能体会话关联，因此必须满足以下 4 项约束：
 
 1. **任务名称（`--task` 必填）**：用一句简明的单行自然语言概括本次要验收的成果（建议 6–30 字，上限 120 字 / 256 字节，例如 `"验收首页暗色主题与响应式布局"`）。也可通过 `MOMUS_TASK` 传入。禁止留空、填 `-`、填多行文本或填命令名。
 2. **智能体身份（`--agent` 默认省略，自动识别）**：`momus` 会自动从环境变量与父进程树识别规范产品名（如 `Claude Code`、`Codex`、`agy`、`Gemini CLI`、`Cursor` 等）。如确需显式指定，请传规范产品名，不要编造内部 worker 代号或拼接 PID。
-3. **智能体 Session ID（`--session-id` 自动识别或必填）**：`momus` 会优先自动读取当前智能体的会话环境变量（`ANTIGRAVITY_CONVERSATION_ID`、`CLAUDE_CODE_SESSION_ID`、`CODEX_THREAD_ID`、`CODEX_SESSION_ID`、`GEMINI_SESSION_ID`、`OPENCODE_SESSION_ID`、`CLINE_TASK_ID`、`GOOSE_SESSION_ID`、`CURSOR_TRACE_ID`、`MOMUS_SESSION_ID`）。**若环境中未自动注入会话 ID，命令会报错拦截；此时必须显式传入 `--session-id <当前会话ID>`**，确保审阅者在网页端提交修改意见时能够准确回传到本会话。
+3. **智能体 Session ID（`--session-id` 自动识别或必填）**：`momus` 会优先自动读取当前智能体的会话环境变量（`ANTIGRAVITY_CONVERSATION_ID`、`CLAUDE_CODE_SESSION_ID`、`CODEX_THREAD_ID`、`CODEX_SESSION_ID`、`GEMINI_SESSION_ID`、`OPENCODE_SESSION_ID`、`CLINE_TASK_ID`、`GOOSE_SESSION_ID`、`CURSOR_TRACE_ID`、`MOMUS_SESSION_ID`）。**若环境中未自动注入会话 ID，命令会报错拦截；此时必须显式传入 `--session-id <当前会话ID>`**，确保任务可反向关联到对应会话。
 4. **所属项目（`--project` + `--cwd` 默认自动识别）**：默认自动向上查找 `.git` 根目录（或取当前目录名）作为 `projectName` 与 `projectPath`，必要时可用 `--project <项目名>` 或 `--cwd <项目目录>` 覆盖。
 
 ---
@@ -62,10 +62,10 @@ momus submit --format json \
 momus wait --task-id tsk_xxxxxxxxxxxx --timeout 1800 --format json
 ```
 
-### 方式 B：异步回传或按需拉取
+### 方式 B：按需主动拉取或由用户复制反馈
 
-- 用户在 Momus 网页端画圈/箭头/序号标注并点击「需修改并回传 Agent」后，Momus 后台会依据 `(agentName, sessionId, projectPath)` 自动将反馈回传至你的原始会话。
-- 你也可以随时主动拉取最新反馈：
+- Momus 不会擅自后台拉起外部 Agent CLI 进程，避免会话冲突或超时误判。
+- 当审阅者在网页端提交带标记截图与修改意见后，你可以随时主动拉取最新反馈（或直接接收用户从网页端一键复制的结构化反馈）：
 
 ```bash
 momus feedback --task-id tsk_xxxxxxxxxxxx --latest --format json

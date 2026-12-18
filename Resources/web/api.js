@@ -223,12 +223,6 @@ export async function createFeedback(taskId, payload) {
   });
 }
 
-export async function dispatchFeedback(feedbackId) {
-  return requestJson(`/api/feedback/${encodeURIComponent(feedbackId)}/dispatch`, {
-    method: 'POST',
-  });
-}
-
 export async function fetchTaskFeedback(taskId) {
   return requestJson(`/api/tasks/${encodeURIComponent(taskId)}/feedback`);
 }

@@ -10,6 +10,7 @@ BUILD_DIR="${BUILD_DIR:-$REPO_ROOT/build}"
 APP_BUNDLE="$BUILD_DIR/$APP_NAME"
 ENTITLEMENTS_SRC="$REPO_ROOT/Resources/Momus.entitlements"
 INFO_PLIST_SRC="$REPO_ROOT/Resources/Info.plist"
+ICON_SRC="$REPO_ROOT/Resources/Momus.icon"
 LAUNCH_AGENT_SRC="$REPO_ROOT/Resources/net.lesir.momus.plist"
 WEB_SRC="$REPO_ROOT/Resources/web"
 SKILL_SRC="$REPO_ROOT/SkillBundle/momus-review"
@@ -96,6 +97,32 @@ cp "$SKILL_SRC/SKILL.md" "$APP_BUNDLE/Contents/Resources/SkillBundle/momus-revie
 cp "$LAUNCH_AGENT_SRC" "$APP_BUNDLE/Contents/Resources/net.lesir.momus.plist"
 cp "$REPO_ROOT/scripts/install_local.sh" "$APP_BUNDLE/Contents/Resources/install_local.sh"
 chmod 755 "$APP_BUNDLE/Contents/Resources/install_local.sh"
+
+if [[ -d "$ICON_SRC" ]]; then
+  if xcrun --find actool >/dev/null 2>&1; then
+    echo "==> Compiling Apple Icon Composer bundle ($ICON_SRC)..."
+    ICON_PLIST_TMP="$BUILD_DIR/.icon-partial-info.plist"
+    xcrun actool "$ICON_SRC" \
+      --compile "$APP_BUNDLE/Contents/Resources" \
+      --output-format human-readable-text \
+      --notices --warnings --errors \
+      --output-partial-info-plist "$ICON_PLIST_TMP" \
+      --app-icon Momus \
+      --include-all-app-icons \
+      --enable-on-demand-resources NO \
+      --development-region zh_CN \
+      --target-device mac \
+      --minimum-deployment-target 14.0 \
+      --platform macosx
+    rm -f "$ICON_PLIST_TMP"
+    if [[ ! -f "$APP_BUNDLE/Contents/Resources/Assets.car" || ! -f "$APP_BUNDLE/Contents/Resources/Momus.icns" ]]; then
+      echo "ERROR: actool did not emit expected Assets.car and Momus.icns" >&2
+      exit 1
+    fi
+  else
+    echo "WARNING: xcrun actool not available; Momus.app icon catalog will be skipped." >&2
+  fi
+fi
 
 if [[ -n "${PROVISIONING_PROFILE:-}" ]]; then
   if [[ ! -f "$PROVISIONING_PROFILE" ]]; then

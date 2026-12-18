@@ -9,7 +9,6 @@ public struct MomusServerOptions: Sendable {
     public var webDirectory: URL?
     public var captureBinaryURL: URL?
     public var authToken: String?
-    public var autoDispatchFeedback: Bool
 
     public init(
         host: String = MomusConstants.defaultHost,
@@ -17,8 +16,7 @@ public struct MomusServerOptions: Sendable {
         dataDirectory: URL = MomusConstants.defaultDataDirectory(),
         webDirectory: URL? = nil,
         captureBinaryURL: URL? = nil,
-        authToken: String? = nil,
-        autoDispatchFeedback: Bool = true
+        authToken: String? = nil
     ) {
         self.host = host
         self.port = port
@@ -26,7 +24,6 @@ public struct MomusServerOptions: Sendable {
         self.webDirectory = webDirectory
         self.captureBinaryURL = captureBinaryURL
         self.authToken = authToken
-        self.autoDispatchFeedback = autoDispatchFeedback
     }
 }
 

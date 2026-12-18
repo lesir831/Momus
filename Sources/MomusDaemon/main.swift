@@ -15,7 +15,6 @@ struct MomusDaemonMain {
         var webDirURL: URL?
         var captureBinURL: URL?
         var authTokenOverride: String?
-        var noAutoDispatch = false
 
         var idx = 0
         while idx < args.count {
@@ -59,8 +58,6 @@ struct MomusDaemonMain {
                 captureBinURL = URL(fileURLWithPath: expanded, isDirectory: false)
             case "--auth-token":
                 authTokenOverride = requireValue("--auth-token")
-            case "--no-auto-dispatch":
-                noAutoDispatch = true
             default:
                 fputs("MomusDaemon: 未知参数：\(arg)\n", stderr)
                 printUsage()
@@ -81,7 +78,6 @@ struct MomusDaemonMain {
         let host = hostOverride ?? config.host
         let port = portOverride ?? config.port
         let authToken = authTokenOverride ?? config.authToken
-        let autoDispatch = noAutoDispatch ? false : config.autoDispatchFeedback
 
         let options = MomusServerOptions(
             host: host,
@@ -89,8 +85,7 @@ struct MomusDaemonMain {
             dataDirectory: dataDirURL,
             webDirectory: webDirURL,
             captureBinaryURL: captureBinURL,
-            authToken: authToken,
-            autoDispatchFeedback: autoDispatch
+            authToken: authToken
         )
 
         let server = MomusHTTPServer(options: options, store: store)
@@ -144,7 +139,6 @@ struct MomusDaemonMain {
           --web-dir <path>       Static Web UI directory (Resources/web)
           --capture-bin <path>   Path to MomusCapture binary
           --auth-token <token>   Optional bearer/query auth token
-          --no-auto-dispatch     Disable automatic reverse session feedback dispatch
           --version              Show version
           --help                 Show help
         """

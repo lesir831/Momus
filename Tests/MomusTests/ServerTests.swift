@@ -27,9 +27,7 @@ final class ServerTests: XCTestCase {
 
     private func startTestServer(
         webDir: URL? = nil,
-        captureBinaryURL: URL? = nil,
-        autoDispatch: Bool = false,
-        commandRunner: FeedbackCommandRunner? = nil
+        captureBinaryURL: URL? = nil
     ) throws -> (server: MomusHTTPServer, store: MomusStore, dataDir: URL, baseURL: URL) {
         let dataDir = try makeTempDir(prefix: "momus-data")
         let store = try MomusStore(dataDirectory: dataDir)
@@ -39,10 +37,9 @@ final class ServerTests: XCTestCase {
             dataDirectory: dataDir,
             webDirectory: webDir,
             captureBinaryURL: captureBinaryURL,
-            authToken: nil,
-            autoDispatchFeedback: autoDispatch
+            authToken: nil
         )
-        let server = MomusHTTPServer(options: options, store: store, feedbackCommandRunner: commandRunner)
+        let server = MomusHTTPServer(options: options, store: store)
         try server.start()
         XCTAssertGreaterThan(server.actualPort, 0)
         let baseURL = URL(string: "http://127.0.0.1:\(server.actualPort)")!
@@ -612,27 +609,8 @@ final class ServerTests: XCTestCase {
 
     // MARK: - 7. Feedback Base64 PNG, Wait Channel Wakeup & Injectable Session Dispatcher
 
-    func testFeedbackBase64WaitChannelAndSessionDispatcher() throws {
-        final class RecordedCommands: @unchecked Sendable {
-            let lock = NSLock()
-            var specs: [DispatchCommandSpec] = []
-            var codexQueueShouldFail = true
-        }
-        let recorder = RecordedCommands()
-
-        let mockRunner: FeedbackCommandRunner = { spec in
-            recorder.lock.lock()
-            recorder.specs.append(spec)
-            let failQueue = recorder.codexQueueShouldFail
-            recorder.lock.unlock()
-
-            if spec.executable == "codex" && spec.arguments.first == "queue" && failQueue {
-                return DispatchCommandResult(exitCode: 1, stdout: "", stderr: "queue subcommand unavailable")
-            }
-            return DispatchCommandResult(exitCode: 0, stdout: "dispatched ok", stderr: "")
-        }
-
-        let (server, store, _, baseURL) = try startTestServer(autoDispatch: true, commandRunner: mockRunner)
+    func testFeedbackBase64WaitChannelAndPendingPull() throws {
+        let (server, store, _, baseURL) = try startTestServer()
         defer { server.stop() }
 
         let codexTask = try store.createTask(CreateTaskRequest(
@@ -701,8 +679,7 @@ final class ServerTests: XCTestCase {
             annotations: [AnnotationShape(type: "circle", color: "#ef4444", x: 0.42, y: 0.65, label: "按钮偏左", index: 1)],
             annotatedImageBase64: "data:image/png;base64,\(Self.samplePNGData.base64EncodedString())",
             attachedArtifactIds: [userArt.id],
-            contextNote: "第 1 轮主界面",
-            dispatchToAgent: true
+            contextNote: "第 1 轮主界面"
         )
         let fbResp = try httpRequest(
             baseURL.appendingPathComponent("api/tasks/\(codexTask.id)/feedback"),
@@ -728,11 +705,6 @@ final class ServerTests: XCTestCase {
         XCTAssertTrue(waitBox.rawSSE.contains("event: feedback"))
         XCTAssertTrue(waitBox.rawSSE.contains(createdFb.feedback.id))
 
-        // CLI dispatcher should NOT have been called because active waiter consumed it
-        recorder.lock.lock()
-        XCTAssertEqual(recorder.specs.count, 0)
-        recorder.lock.unlock()
-
         // Verify annotated PNG image endpoint streams exact bytes
         let imgResp = try httpRequest(baseURL.appendingPathComponent("api/feedback/\(createdFb.feedback.id)/image"))
         XCTAssertEqual(imgResp.status, 200)
@@ -744,69 +716,34 @@ final class ServerTests: XCTestCase {
         let latestJsonURL = promptURL.deletingLastPathComponent().appendingPathComponent("feedback.json")
         XCTAssertTrue(FileManager.default.fileExists(atPath: latestJsonURL.path))
 
-        // --- Part B: Reverse Session Dispatch for Codex (queue -> exec resume fallback) ---
-        let dispatchResp = try httpRequest(
-            baseURL.appendingPathComponent("api/feedback/\(createdFb.feedback.id)/dispatch"),
+        // --- Part B: Without an active waiter, feedback stays cleanly `.pending` (no background CLI dispatch) ---
+        let idleTask = try store.createTask(CreateTaskRequest(
+            taskName: "无等待者时保持待拉取状态",
+            agentName: "agy",
+            sessionId: "agy-conv-22",
+            projectName: "Momus",
+            projectPath: "/tmp"
+        ))
+        let pendingReq = CreateFeedbackRequest(
+            decision: .changesRequested,
+            comment: "请修复卡片圆角"
+        )
+        let pendingResp = try httpRequest(
+            baseURL.appendingPathComponent("api/tasks/\(idleTask.id)/feedback"),
+            method: "POST",
+            headers: ["Content-Type": "application/json"],
+            body: try JSONEncoder().encode(pendingReq)
+        )
+        XCTAssertEqual(pendingResp.status, 201)
+        let createdPending = try JSONDecoder().decode(FbResp.self, from: pendingResp.body)
+        XCTAssertEqual(createdPending.feedback.deliveryState, .pending)
+
+        // Reverse-dispatch endpoint is removed
+        let removedDispatch = try httpRequest(
+            baseURL.appendingPathComponent("api/feedback/\(createdPending.feedback.id)/dispatch"),
             method: "POST"
         )
-        XCTAssertEqual(dispatchResp.status, 200)
-        let dispatchedCodex = try JSONDecoder().decode(FbResp.self, from: dispatchResp.body)
-        XCTAssertEqual(dispatchedCodex.feedback.deliveryState, .dispatchedSession)
-
-        recorder.lock.lock()
-        XCTAssertEqual(recorder.specs.count, 2)
-        XCTAssertEqual(recorder.specs[0].executable, "codex")
-        XCTAssertEqual(Array(recorder.specs[0].arguments.prefix(4)), ["queue", "--thread", "codex-thread-888", "--resume"])
-        XCTAssertEqual(recorder.specs[1].executable, "codex")
-        XCTAssertEqual(Array(recorder.specs[1].arguments.prefix(4)), ["exec", "resume", "codex-thread-888", "-i"])
-        recorder.specs.removeAll()
-        recorder.lock.unlock()
-
-        // --- Part C: Claude Code, agy, and Gemini CLI reverse dispatch ---
-        let agentCases: [(agent: String, session: String, expectedExec: String, expectedPrefix: [String])] = [
-            ("Claude Code", "claude-sess-11", "claude", ["--resume", "claude-sess-11", "-p"]),
-            ("agy", "agy-conv-22", "agy", ["--conversation", "agy-conv-22", "--print"]),
-            ("Gemini CLI", "gemini-sess-33", "gemini", ["--resume", "gemini-sess-33", "-p"]),
-        ]
-        for testCase in agentCases {
-            let t = try store.createTask(CreateTaskRequest(
-                taskName: "测试回传 \(testCase.agent)",
-                agentName: testCase.agent,
-                sessionId: testCase.session,
-                projectName: "Momus",
-                projectPath: "/tmp"
-            ))
-            let req = CreateFeedbackRequest(
-                decision: .changesRequested,
-                comment: "请修复 \(testCase.agent) 样式",
-                dispatchToAgent: true
-            )
-            let resp = try httpRequest(
-                baseURL.appendingPathComponent("api/tasks/\(t.id)/feedback"),
-                method: "POST",
-                headers: ["Content-Type": "application/json"],
-                body: try JSONEncoder().encode(req)
-            )
-            XCTAssertEqual(resp.status, 201)
-            let created = try JSONDecoder().decode(FbResp.self, from: resp.body)
-
-            // Wait briefly for async dispatch to complete
-            var finalState = created.feedback.deliveryState
-            for _ in 0..<40 {
-                if let rec = try store.getFeedback(id: created.feedback.id), rec.deliveryState != .pending {
-                    finalState = rec.deliveryState
-                    break
-                }
-                usleep(25_000)
-            }
-            XCTAssertEqual(finalState, .dispatchedSession, "Expected dispatched_session for \(testCase.agent)")
-
-            recorder.lock.lock()
-            let last = recorder.specs.last
-            recorder.lock.unlock()
-            XCTAssertEqual(last?.executable, testCase.expectedExec)
-            XCTAssertEqual(Array((last?.arguments ?? []).prefix(3)), testCase.expectedPrefix)
-        }
+        XCTAssertEqual(removedDispatch.status, 404)
     }
 
     // MARK: - 8. SSE Event Hub Broadcast (`/api/events`)
@@ -897,7 +834,7 @@ final class ServerTests: XCTestCase {
             baseURL.appendingPathComponent("api/tasks/\(taskId)/feedback"),
             method: "POST",
             headers: ["Content-Type": "application/json"],
-            body: try JSONEncoder().encode(CreateFeedbackRequest(decision: .approved, comment: "LGTM", dispatchToAgent: false))
+            body: try JSONEncoder().encode(CreateFeedbackRequest(decision: .approved, comment: "LGTM"))
         )
         _ = try httpRequest(baseURL.appendingPathComponent("api/tasks/\(taskId)"), method: "DELETE")
 
@@ -1085,34 +1022,19 @@ final class ServerTests: XCTestCase {
         XCTAssertNotNil(snapObj?["dataBase64"] as? String)
     }
 
-    // MARK: - 10. Custom Dispatch Command, Auth Token & Local-Path Artifact Streaming Copy
+    // MARK: - 10. Auth Token & Local-Path Artifact Streaming Copy
 
-    func testCustomDispatchCommandAuthTokenAndLocalArtifactCopy() throws {
-        final class CapturedSpec: @unchecked Sendable {
-            let lock = NSLock()
-            var spec: DispatchCommandSpec?
-        }
-        let captured = CapturedSpec()
-
+    func testAuthTokenAndLocalArtifactCopy() throws {
         let dataDir = try makeTempDir(prefix: "momus-auth-data")
         let store = try MomusStore(dataDirectory: dataDir)
-        var cfg = store.loadConfig()
-        cfg.customDispatchCommand = "my-custom-hook --notify"
-        try store.saveConfig(cfg)
 
         let options = MomusServerOptions(
             host: "127.0.0.1",
             port: 0,
             dataDirectory: dataDir,
-            authToken: "secret-momus-token",
-            autoDispatchFeedback: true
+            authToken: "secret-momus-token"
         )
-        let server = MomusHTTPServer(options: options, store: store) { spec in
-            captured.lock.lock()
-            captured.spec = spec
-            captured.lock.unlock()
-            return DispatchCommandResult(exitCode: 0, stdout: "hook ok")
-        }
+        let server = MomusHTTPServer(options: options, store: store)
         try server.start()
         defer { server.stop() }
 
@@ -1130,7 +1052,7 @@ final class ServerTests: XCTestCase {
 
         // Create task + localPath artifact (streaming copy to blob)
         let task = try store.createTask(CreateTaskRequest(
-            taskName: "自定义 Hook 回传验证",
+            taskName: "鉴权与本地文件复制验证",
             agentName: "Cursor",
             sessionId: "cursor-trace-99",
             projectName: "Momus",
@@ -1161,13 +1083,12 @@ final class ServerTests: XCTestCase {
         XCTAssertNotNil(art.storagePath)
         XCTAssertTrue(art.storagePath?.hasPrefix(store.blobsDirectory.path) == true)
 
-        // Submit feedback and verify customDispatchCommand receives all MOMUS_* env vars
+        // Submit feedback and verify files persist while delivery stays `.pending`
         let fbReq = CreateFeedbackRequest(
             artifactId: art.id,
             decision: .changesRequested,
-            comment: "测试自定义回传命令环境变量",
-            annotatedImageBase64: Self.samplePNGData.base64EncodedString(),
-            dispatchToAgent: true
+            comment: "测试带鉴权提交反馈与文件落盘",
+            annotatedImageBase64: Self.samplePNGData.base64EncodedString()
         )
         let fbResp = try httpRequest(
             baseURL.appendingPathComponent("api/tasks/\(task.id)/feedback"),
@@ -1181,28 +1102,10 @@ final class ServerTests: XCTestCase {
         XCTAssertEqual(fbResp.status, 201)
         struct FbResp: Decodable { let feedback: FeedbackRecord }
         let created = try JSONDecoder().decode(FbResp.self, from: fbResp.body).feedback
-
-        var dispatched = false
-        for _ in 0..<40 {
-            if let rec = try store.getFeedback(id: created.id), rec.deliveryState == .dispatchedSession {
-                dispatched = true
-                break
-            }
-            usleep(25_000)
-        }
-        XCTAssertTrue(dispatched)
-
-        captured.lock.lock()
-        let spec = captured.spec
-        captured.lock.unlock()
-        XCTAssertEqual(spec?.executable, "/bin/sh")
-        XCTAssertEqual(spec?.arguments, ["-c", "my-custom-hook --notify"])
-        XCTAssertEqual(spec?.environment["MOMUS_TASK_ID"], task.id)
-        XCTAssertEqual(spec?.environment["MOMUS_FEEDBACK_ID"], created.id)
-        XCTAssertEqual(spec?.environment["MOMUS_SESSION_ID"], "cursor-trace-99")
-        XCTAssertEqual(spec?.environment["MOMUS_AGENT"], "Cursor")
-        XCTAssertFalse((spec?.environment["MOMUS_PROMPT_FILE"] ?? "").isEmpty)
-        XCTAssertFalse((spec?.environment["MOMUS_IMAGE_PATH"] ?? "").isEmpty)
+        XCTAssertEqual(created.deliveryState, .pending)
+        XCTAssertNotNil(created.annotatedImagePath)
+        let promptURL = try store.allocateFeedbackFilePath(taskId: task.id, feedbackId: created.id, suffix: "prompt.md")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: promptURL.path))
 
         // Delete artifact cleanly
         let delArtResp = try httpRequest(

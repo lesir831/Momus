@@ -8,7 +8,7 @@
 - **交互式预览网页源码**（静态 HTML 零进程直出，Vite/Next/前端工程按需拉起并在单端口同源反代 + HMR 透传）
 - **原生查看与流式播放**图片（缩放/平移/棋盘格）、视频（HTTP `206` 拖动与当前帧截取）、Markdown（渲染/源码切换）及任意文件下载
 - **手动拖拽/选择上传参考附件**，与 Agent 交付物并列展示并清晰标注为 **「我上传」**，支持与批注反馈一并回传
-- **截图圈选批注**（圈选、矩形、箭头、画笔、序号标注 `①②③`、文字说明），一键提交修改意见并**自动唤醒等待中的 Agent 或反向回传至原 Agent 会话**，形成高效的多轮迭代闭环
+- **截图圈选批注**（圈选、矩形、箭头、画笔、序号标注 `P1`/`P2`、文字说明），一键提交修改意见并**实时唤醒等待中的 `momus wait`，或供 Agent 随时拉取 / 一键复制反馈**，形成可控的多轮迭代闭环
 
 ---
 
@@ -27,7 +27,7 @@
    - 上传文件在列表、交付物条与反馈提示词中统一醒目标注为 **「我上传」**，享有完全一致的在线预览、直接批注与原文件下载体验。
 4. **截图批注与反向回传闭环**
    - 内置全功能截图批注工作室，同时保存带标注 PNG、原始 PNG、归一化标注坐标（`AnnotationShape[]`）与结构化 `prompt.md`。
-   - 提交修改意见后，优先唤醒阻塞等待中的 `momus wait`；若无等待进程且开启自动回传，则异步调用对应 Agent CLI 将带图路径与「我上传」附件路径的反馈派发回原会话，也支持随时「重新回传」或一键「复制反馈给 Agent」。
+   - 提交修改意见后，若存在阻塞等待中的 `momus wait` 会立即通过 SSE 唤醒；否则保留为「待 Agent 拉取」状态，并落盘 `prompt.md` / `feedback.json` 与带标注截图，支持 `momus feedback` 拉取或网页端一键「复制反馈给 Agent」。
 5. **100% 离线、零外部 CDN 依赖**
    - Web UI 全部静态资源托管于 `/momus-ui/*`（与被反代的用户网页 `/assets/*`、`/src/*`、`/p/*` 零冲突），无需构建工具或外网字体/CDN，开箱即用于局域网与 Tailscale。
 
@@ -165,19 +165,14 @@ momus uninstall
 
 ---
 
-## Coding Agent 集成与反向反馈回传
+## Coding Agent 集成与反馈接收
 
 安装 `momus-review` Skill 后，Coding Agent 将自动遵循标准验收循环：
 
 1. **提交验收**：调用 `momus submit --task "..." <交付物参数>` 并向用户返回可点击的 Review URL（`/tasks/:taskId`）。
 2. **接收反馈**：
    - **等待模式（推荐）**：Agent 运行 `momus submit ... --wait --format json` 或 `momus wait --task-id <id> --format json`，用户在 Web 端提交修改意见或点击「验收通过」后毫秒级唤醒，状态标为「已送达等待中 Agent」。
-   - **反向会话回传**：若 Agent 未在等待，且开启「自动回传至原 Agent 会话」，`MomusDaemon` 会依据任务记录的 `(agentName, sessionId, projectPath)` 异步派发回原会话：
-     - `Codex`：`codex queue --thread <sessionId> --resume --cd <projectPath> --message <prompt>`（自动回退 `codex exec resume`）
-     - `Claude Code`：`claude --resume <sessionId> -p <prompt>`
-     - `agy`：`agy --conversation <sessionId> --print <prompt>`
-     - `Gemini CLI`：`gemini --resume <sessionId> -p <prompt>`
-     - **自定义派发命令**：可在 `~/Library/Application Support/Momus/config.json` 中配置 `customDispatchCommand`，Momus 会注入 `MOMUS_TASK_ID`、`MOMUS_FEEDBACK_ID`、`MOMUS_SESSION_ID`、`MOMUS_AGENT`、`MOMUS_PROMPT_FILE`、`MOMUS_IMAGE_PATH` 环境变量。
+   - **按需拉取 / 一键复制**：若 Agent 未处于等待中，反馈记录落盘为 `prompt.md`、`feedback.json` 与带标注 PNG，Agent 可随时运行 `momus feedback --task-id <id> --latest --format json` 拉取，或由审阅者在页面点击「复制反馈给 Agent」发回对话（主服务不主动拉起外部 Agent CLI 进程，确保行为完全可控）。
 3. **查看带标记截图与「我上传」附件**：Agent 直接读取反馈载荷中的 `annotatedImagePath`、`rawImagePath` 与 `userUploads[].storagePath`，完成修复后运行 `momus submit --task-id <id> ...` 进入下一轮。
 
 ---
@@ -189,8 +184,8 @@ momus uninstall
    - 切换轮次（`第 N 轮` / `全部轮次`）与交付物卡片，支持「验收通过」「归档」「删除」。
    - 随时点击 **「上传附件」** 或直接拖拽任意文件到工作区，流式上传并标注为 **「我上传」**。
    - 在 iOS 模拟器 / macOS 应用画面中直接点击/拖动/滚轮/输入中文；在网页预览中切换桌面/平板/手机视口、查看服务日志；在视频中拖动进度条截取任意帧。
-3. **截图批注工作室**：使用圈选、矩形、箭头、画笔、序号标注（`①②③` 附带短评）或文字工具标出问题，填写修改意见并可选勾选「我上传」参考附件，一键提交并回传。
-4. **右侧反馈与轮次历史**：按时间线查看每轮结论、放大对比带标注截图与原图、查看回传状态，并支持一键「重新回传」或「复制反馈给 Agent」。
+3. **截图批注工作室**：使用圈选、矩形、箭头、画笔、序号标注（`P1`/`P2` 附带短评）或文字工具标出问题，填写修改意见并可选勾选「我上传」参考附件，一键提交记录。
+4. **右侧反馈与轮次历史**：按时间线查看每轮结论、放大对比带标注截图与原图、查看送达状态，并支持一键「复制反馈给 Agent」。
 
 ---
 

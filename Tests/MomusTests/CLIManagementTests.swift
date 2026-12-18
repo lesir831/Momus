@@ -504,7 +504,7 @@ final class CLIManagementTests: XCTestCase {
         )
 
         let serveParsed = try CLIArgumentParser.parse(
-            arguments: ["momus", "serve", "--host", "127.0.0.1", "--port", "9090", "--no-auto-dispatch"],
+            arguments: ["momus", "serve", "--host", "127.0.0.1", "--port", "9090"],
             homeDirectory: tempRoot
         )
         XCTAssertEqual(
@@ -514,8 +514,7 @@ final class CLIManagementTests: XCTestCase {
                 port: 9090,
                 webDirectory: nil,
                 captureBinaryPath: nil,
-                authToken: nil,
-                autoDispatchFeedback: false
+                authToken: nil
             ))
         )
     }

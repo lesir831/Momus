@@ -119,20 +119,19 @@ public final class MomusHTTPServer: MomusServerRunnerProtocol, @unchecked Sendab
     private let eventHub: EventHub
     private let captureManager: CaptureSessionManager
     private let previewManager: WebPreviewManager
-    private let feedbackDispatcher: FeedbackDispatcher
+    private let feedbackWriter: FeedbackArtifactWriter
     private let resolvedWebDir: URL?
 
     public init(
         options: MomusServerOptions,
-        store: MomusStore,
-        feedbackCommandRunner: FeedbackCommandRunner? = nil
+        store: MomusStore
     ) {
         self.options = options
         self.store = store
         self.boundPort = options.port
         self.resolvedWebDir = Self.resolveWebDirectory(explicit: options.webDirectory)
 
-        self.feedbackDispatcher = FeedbackDispatcher(store: store, commandRunner: feedbackCommandRunner)
+        self.feedbackWriter = FeedbackArtifactWriter(store: store)
 
         // Wire sub-managers with callbacks to release idle memory once all active streams/processes drain
         final class IdleCallbackBox: @unchecked Sendable {
@@ -794,7 +793,7 @@ public final class MomusHTTPServer: MomusServerRunnerProtocol, @unchecked Sendab
             }
         }
 
-        // /api/feedback/:feedbackId/<image|dispatch>
+        // /api/feedback/:feedbackId/image
         if segments.count == 4 && segments[1] == "feedback" {
             let feedbackId = segments[2]
             let action = segments[3]
@@ -819,25 +818,6 @@ public final class MomusHTTPServer: MomusServerRunnerProtocol, @unchecked Sendab
                     downloadFilename: dlName,
                     headOnly: method == "HEAD"
                 )
-                return false
-            }
-
-            if action == "dispatch" && method == "POST" {
-                let updated = feedbackDispatcher.dispatchSynchronously(
-                    feedbackId: feedbackId,
-                    config: store.loadConfig(),
-                    onUpdated: { [weak self] rec in
-                        self?.eventHub.broadcast(
-                            event: "feedback_updated",
-                            payload: FeedbackEventPayload(taskId: rec.taskId, feedback: rec)
-                        )
-                    }
-                ) ?? feedback
-                guard let payload = try store.buildFeedbackDeliveryPayload(feedbackId: feedbackId) else {
-                    try writer.sendError("无法构建反馈回传载荷", status: 500, code: "ERR_INTERNAL")
-                    return false
-                }
-                try writer.sendJSON(FeedbackCreateResponse(feedback: updated, payload: payload), status: 200)
                 return false
             }
         }
@@ -1201,9 +1181,9 @@ public final class MomusHTTPServer: MomusServerRunnerProtocol, @unchecked Sendab
         }
 
         // Persist human+agent readable prompt.md & feedback.json
-        _ = feedbackDispatcher.writeFeedbackFiles(payload: payload)
+        _ = feedbackWriter.writeFeedbackFiles(payload: payload)
 
-        // 1. Check if any `momus wait` subscriber is actively waiting for this task
+        // Wake any active `momus wait` subscriber; otherwise keep feedback pending for pull/copy
         let hasWaiter = eventHub.hasActiveWaiter(taskId: taskId, round: feedback.round)
         if hasWaiter {
             if let marked = try store.updateFeedbackDelivery(
@@ -1217,18 +1197,6 @@ public final class MomusHTTPServer: MomusServerRunnerProtocol, @unchecked Sendab
                 }
             }
             _ = eventHub.notifyFeedback(taskId: taskId, payload: payload)
-        } else {
-            // 2. Otherwise trigger asynchronous reverse dispatch to the original coding agent session
-            let cfg = store.loadConfig()
-            let shouldAutoDispatch = options.autoDispatchFeedback && cfg.autoDispatchFeedback && (req.dispatchToAgent != false)
-            if shouldAutoDispatch {
-                feedbackDispatcher.dispatchAsync(feedbackId: feedbackId, config: cfg) { [weak self] updated in
-                    self?.eventHub.broadcast(
-                        event: "feedback_updated",
-                        payload: FeedbackEventPayload(taskId: updated.taskId, feedback: updated)
-                    )
-                }
-            }
         }
 
         eventHub.broadcast(

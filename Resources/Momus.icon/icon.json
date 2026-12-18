@@ -1,0 +1,390 @@
+{
+  "features": [
+    "refractivity"
+  ],
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "extended-srgb:0.16471,0.17255,0.19608,1.00000",
+          "extended-srgb:0.08627,0.09020,0.10588,1.00000"
+        ]
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "extended-srgb:0.11765,0.12549,0.14902,1.00000",
+          "extended-srgb:0.05098,0.05490,0.06667,1.00000"
+        ]
+      }
+    },
+    {
+      "appearance": "tinted",
+      "value": {
+        "linear-gradient": [
+          "gray:0.15000,1.00000",
+          "gray:0.06500,1.00000"
+        ]
+      }
+    }
+  ],
+  "groups": [
+    {
+      "name": "04 · Annotation Ring",
+      "layers": [
+        {
+          "name": "Coral Markup Loop",
+          "image-name": "06-markup-ring.svg",
+          "position-specializations": [
+            {
+              "idiom": "watchOS",
+              "value": {
+                "scale": 0.9,
+                "translation-in-points": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "fill-specializations": [
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "gray:1.00000,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.16,
+        "strength": 0.34
+      },
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.42
+      },
+      "specular": true,
+      "translucency-specializations": [
+        {
+          "value": {
+            "enabled": true,
+            "value": 0.06
+          }
+        },
+        {
+          "appearance": "dark",
+          "value": {
+            "enabled": true,
+            "value": 0.07
+          }
+        },
+        {
+          "appearance": "tinted",
+          "value": {
+            "enabled": true,
+            "value": 0.08
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 · Screenshot Peel",
+      "layers": [
+        {
+          "name": "Curled Glass Flap",
+          "image-name": "05-peel-flap.svg",
+          "position-specializations": [
+            {
+              "idiom": "watchOS",
+              "value": {
+                "scale": 0.9,
+                "translation-in-points": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "extended-srgb:0.86000,0.93000,1.00000,0.98000",
+                  "extended-srgb:0.52000,0.72000,0.96000,0.98000"
+                ]
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "gray:0.95000,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.14,
+        "strength": 0.32
+      },
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.32
+      },
+      "specular": true,
+      "translucency-specializations": [
+        {
+          "value": {
+            "enabled": true,
+            "value": 0.14
+          }
+        },
+        {
+          "appearance": "dark",
+          "value": {
+            "enabled": true,
+            "value": 0.18
+          }
+        },
+        {
+          "appearance": "tinted",
+          "value": {
+            "enabled": true,
+            "value": 0.14
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 · Live Viewport Screen",
+      "layers": [
+        {
+          "name": "Exposed Corner (Dark Tint)",
+          "image-name": "04b-peel-under-dark.svg",
+          "glass": false,
+          "position-specializations": [
+            {
+              "idiom": "watchOS",
+              "value": {
+                "scale": 0.9,
+                "translation-in-points": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "opacity-specializations": [
+            {
+              "value": 0.0
+            },
+            {
+              "appearance": "dark",
+              "value": 1.0
+            },
+            {
+              "appearance": "tinted",
+              "value": 0.0
+            }
+          ]
+        },
+        {
+          "name": "Exposed Corner Underfold",
+          "image-name": "04-peel-underfold.svg",
+          "glass": false,
+          "position-specializations": [
+            {
+              "idiom": "watchOS",
+              "value": {
+                "scale": 0.9,
+                "translation-in-points": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "fill-specializations": [
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "gray:0.32000,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Halftone Pixel Matrix",
+          "image-name": "03-viewport-halftone.svg",
+          "glass": false,
+          "position-specializations": [
+            {
+              "idiom": "watchOS",
+              "value": {
+                "scale": 0.9,
+                "translation-in-points": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "opacity-specializations": [
+            {
+              "value": 1.0
+            },
+            {
+              "appearance": "dark",
+              "value": 0.9
+            },
+            {
+              "appearance": "tinted",
+              "value": 0.28
+            }
+          ]
+        },
+        {
+          "name": "Dark Mode Sapphire Depth",
+          "image-name": "02b-viewport-dark-overlay.svg",
+          "glass": false,
+          "position-specializations": [
+            {
+              "idiom": "watchOS",
+              "value": {
+                "scale": 0.9,
+                "translation-in-points": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "opacity-specializations": [
+            {
+              "value": 0.0
+            },
+            {
+              "appearance": "dark",
+              "value": 0.68
+            },
+            {
+              "appearance": "tinted",
+              "value": 0.0
+            }
+          ]
+        },
+        {
+          "name": "Luminous Cobalt Viewport",
+          "image-name": "02-viewport-screen.svg",
+          "position-specializations": [
+            {
+              "idiom": "watchOS",
+              "value": {
+                "scale": 0.9,
+                "translation-in-points": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "fill-specializations": [
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "gray:0.54000,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "refractivity": {
+        "enabled": true,
+        "depth": 0.08,
+        "strength": 0.2
+      },
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.24
+      },
+      "translucency-specializations": [
+        {
+          "value": {
+            "enabled": true,
+            "value": 0.04
+          }
+        },
+        {
+          "appearance": "dark",
+          "value": {
+            "enabled": true,
+            "value": 0.1
+          }
+        },
+        {
+          "appearance": "tinted",
+          "value": {
+            "enabled": true,
+            "value": 0.24
+          }
+        }
+      ]
+    },
+    {
+      "name": "01 · Recessed Bezel Well",
+      "layers": [
+        {
+          "name": "Bezel Groove",
+          "image-name": "01-viewport-well.svg",
+          "glass": false,
+          "position-specializations": [
+            {
+              "idiom": "watchOS",
+              "value": {
+                "scale": 0.9,
+                "translation-in-points": [
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "opacity-specializations": [
+            {
+              "value": 0.85
+            },
+            {
+              "appearance": "dark",
+              "value": 0.95
+            },
+            {
+              "appearance": "tinted",
+              "value": 0.28
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.0
+      }
+    }
+  ],
+  "supported-platforms": {
+    "circles": [
+      "watchOS"
+    ],
+    "squares": "shared"
+  }
+}

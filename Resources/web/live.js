@@ -2,6 +2,7 @@
 // Real-time interactive viewer for iOS Simulator and macOS App targets over /ws/live/:artifactId.
 
 import { escapeHtml, liveSnapshotUrl, withTokenQuery } from './api.js';
+import { mountCurveLoader, syncSegmentedIndicator } from './ui.js';
 
 const QUALITY_PRESETS = {
   smooth: { label: '流畅 15fps', fps: 15, maxWidth: 1280, jpegQuality: 0.72 },
@@ -95,18 +96,18 @@ export class LiveViewer {
               <span class="status-dot"></span>
               <span data-el="conn-text">连接中…</span>
             </span>
-            <span class="meta-chip mono" data-el="metrics-chip">-- × -- · 0.0 fps</span>
-            <span class="meta-chip subtle" data-el="mode-chip" title="${escapeHtml(targetSubtitle)}">${escapeHtml(
+            <span class="meta-chip mono tabular" data-el="metrics-chip">-- × -- · 0.0 fps</span>
+            <span class="meta-chip subtle" data-el="mode-chip" data-tip="${escapeHtml(targetSubtitle)}">${escapeHtml(
               isSim ? 'iOS 模拟器' : 'macOS 应用'
             )}</span>
           </div>
           <div class="toolbar-group">
-            <div class="segmented" role="group" aria-label="画质模式">
-              <button type="button" class="seg-btn active" data-action="quality" data-quality="smooth">流畅 15fps</button>
-              <button type="button" class="seg-btn" data-action="quality" data-quality="hd">高清 10fps</button>
+            <div class="segmented" data-el="quality-seg" role="group" aria-label="画质模式">
+              <button type="button" class="seg-btn active" data-action="quality" data-quality="smooth" data-label="流畅 15fps">流畅 15fps</button>
+              <button type="button" class="seg-btn" data-action="quality" data-quality="hd" data-label="高清 10fps">高清 10fps</button>
             </div>
-            <button type="button" class="btn btn-sm btn-ghost" data-action="toggle-pause" title="暂停或恢复实时画面">暂停</button>
-            <button type="button" class="btn btn-sm btn-ghost" data-action="reconnect" title="重新连接采集进程">重连</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-action="toggle-pause" data-tip="暂停或恢复实时画面">暂停</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-action="reconnect" data-tip="重新连接采集进程">重连</button>
             <button type="button" class="btn btn-sm btn-primary" data-action="snapshot">截图并批注</button>
           </div>
         </div>
@@ -130,7 +131,7 @@ export class LiveViewer {
           </div>
 
           <div class="stage-overlay" data-el="loading-overlay">
-            <div class="spinner"></div>
+            <div class="curve-loader-slot" data-el="curve-loader"></div>
             <div class="overlay-title" data-el="loading-title">正在按需唤醒采集进程…</div>
             <div class="overlay-desc">${escapeHtml(targetSubtitle)}</div>
           </div>
@@ -176,8 +177,12 @@ export class LiveViewer {
       imeInput: this.container.querySelector('[data-el="ime-input"]'),
       pauseBtn: this.container.querySelector('[data-action="toggle-pause"]'),
       snapshotBtn: this.container.querySelector('[data-action="snapshot"]'),
+      qualitySeg: this.container.querySelector('[data-el="quality-seg"]'),
+      curveLoader: this.container.querySelector('[data-el="curve-loader"]'),
     };
     this.ctx = this.els.canvas.getContext('2d', { alpha: false });
+    this.stopCurveLoader = mountCurveLoader(this.els.curveLoader, { size: 30, state: 'working' });
+    requestAnimationFrame(() => syncSegmentedIndicator(this.els.qualitySeg, '.active'));
   }
 
   bindEvents() {
@@ -204,6 +209,7 @@ export class LiveViewer {
           root.querySelectorAll('[data-action="quality"]').forEach((el) => {
             el.classList.toggle('active', el.dataset.quality === key);
           });
+          syncSegmentedIndicator(this.els.qualitySeg, '.active');
           const preset = QUALITY_PRESETS[key];
           this.sendCommand({
             type: 'quality',
@@ -747,6 +753,7 @@ export class LiveViewer {
 
   destroy() {
     this.destroyed = true;
+    this.stopCurveLoader?.();
     this.clearReconnect();
     this.closeSocket();
     if (this.fpsTimer) {

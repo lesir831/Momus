@@ -6,11 +6,10 @@ import {
   createFeedback,
   escapeHtml,
   formatBytes,
-  getAgentTone,
-  shortenSessionId,
   stripDataUrlPrefix,
   uploadUserArtifact,
 } from './api.js';
+import { syncSegmentedIndicator } from './ui.js';
 
 const TOOLS = [
   { id: 'circle', label: '圈选', key: '1', icon: '◯' },
@@ -81,7 +80,6 @@ export class AnnotationStudio {
     this.pendingPopover = null; // { kind: 'pin'|'text', x, y, index }
 
     this.decision = 'changes_requested';
-    this.dispatchToAgent = true;
     this.submitting = false;
 
     this._onKeyDown = (e) => this.handleGlobalKeyDown(e);
@@ -105,7 +103,6 @@ export class AnnotationStudio {
     this.isDrawing = false;
     this.pendingPopover = null;
     this.decision = 'changes_requested';
-    this.dispatchToAgent = true;
     this.submitting = false;
 
     const img = await new Promise((resolve, reject) => {
@@ -150,7 +147,6 @@ export class AnnotationStudio {
   }
 
   render() {
-    const agentTone = getAgentTone(this.task?.agentName);
     const artifactLabel = this.artifact ? this.artifact.title : '当前任务画面';
 
     this.mountEl.classList.remove('hidden');
@@ -168,8 +164,8 @@ export class AnnotationStudio {
               <div class="tool-group">
                 ${TOOLS.map(
                   (t) =>
-                    `<button type="button" class="tool-btn${t.id === this.tool ? ' active' : ''}" data-tool="${t.id}" title="${t.label} (快捷键 ${t.key})">
-                      <span class="tool-icon">${t.icon}</span>
+                    `<button type="button" class="tool-btn${t.id === this.tool ? ' active' : ''}" data-tool="${t.id}" data-tip="${t.label}（快捷键 ${t.key}）">
+                      <span class="tool-icon" aria-hidden="true">${t.icon}</span>
                       <span class="tool-label">${t.label}</span>
                     </button>`
                 ).join('')}
@@ -177,33 +173,35 @@ export class AnnotationStudio {
 
               <span class="tool-divider"></span>
 
-              <div class="color-group" role="group" aria-label="标注颜色">
+              <div class="tool-group" role="group" aria-label="标注颜色">
                 ${COLORS.map(
                   (c) =>
-                    `<button type="button" class="color-dot${c.hex === this.color ? ' active' : ''}" data-color="${c.hex}" title="${c.name}" style="--swatch:${c.hex}"></button>`
+                    `<button type="button" class="color-swatch${c.hex === this.color ? ' active' : ''}" data-color="${c.hex}" data-tip="${c.name}" aria-label="${c.name}" style="--swatch-color:${c.hex}"></button>`
                 ).join('')}
               </div>
 
               <span class="tool-divider"></span>
 
-              <div class="segmented" role="group" aria-label="线条粗细">
+              <div class="segmented" data-el="stroke-seg" role="group" aria-label="线条粗细">
                 ${STROKE_WIDTHS.map(
                   (s) =>
-                    `<button type="button" class="seg-btn${s.factor === this.strokeFactor ? ' active' : ''}" data-stroke="${s.factor}">${s.label}</button>`
+                    `<button type="button" class="seg-btn${s.factor === this.strokeFactor ? ' active' : ''}" data-stroke="${s.factor}" data-label="${s.label}">${s.label}</button>`
                 ).join('')}
               </div>
 
               <span class="tool-divider"></span>
 
               <div class="tool-group">
-                <button type="button" class="btn btn-xs btn-ghost" data-action="undo" title="撤销 (⌘Z)" disabled>撤销</button>
-                <button type="button" class="btn btn-xs btn-ghost" data-action="redo" title="重做 (⇧⌘Z)" disabled>重做</button>
-                <button type="button" class="btn btn-xs btn-ghost" data-action="clear" title="清空全部标注" disabled>清空</button>
+                <button type="button" class="btn btn-xs btn-ghost" data-action="undo" data-tip="撤销 (⌘Z)" disabled>撤销</button>
+                <button type="button" class="btn btn-xs btn-ghost" data-action="redo" data-tip="重做 (⇧⌘Z)" disabled>重做</button>
+                <button type="button" class="btn btn-xs btn-ghost" data-action="clear" data-tip="清空全部标注" disabled>清空</button>
               </div>
             </div>
 
             <div class="studio-close-wrap">
-              <button type="button" class="btn btn-sm btn-ghost" data-action="close">关闭 (Esc)</button>
+              <button type="button" class="close-disc close-disc-sm" data-action="close" data-tip="关闭 (Esc)" aria-label="关闭">
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+              </button>
             </div>
           </header>
 
@@ -211,14 +209,14 @@ export class AnnotationStudio {
             <div class="studio-canvas-area" data-el="canvas-area">
               <div class="studio-canvas-frame" data-el="canvas-frame">
                 <canvas class="studio-canvas" data-el="canvas"></canvas>
-                <form class="studio-inline-popover hidden" data-el="inline-popover" autocomplete="off">
-                  <span class="popover-badge" data-el="popover-badge">1</span>
-                  <input type="text" class="popover-input" data-el="popover-input" placeholder="输入简短说明（可选），Enter 确认…" />
+                <form class="inline-popover hidden" data-el="inline-popover" autocomplete="off">
+                  <span class="inline-popover-badge" data-el="popover-badge">1</span>
+                  <input type="text" class="inline-popover-input" data-el="popover-input" placeholder="输入简短说明（可选），Enter 确认…" />
                   <button type="submit" class="btn btn-xs btn-primary">确定</button>
                   <button type="button" class="btn btn-xs btn-ghost" data-action="cancel-popover">取消</button>
                 </form>
               </div>
-              <div class="studio-canvas-hint">提示：拖拽绘制圈选/矩形/箭头/画笔；选择「序号标注」或「文字」后点击画面放置标记。</div>
+              <div class="studio-canvas-hint">拖拽绘制圈选 / 矩形 / 箭头 / 画笔；选择「序号标注」或「文字」后点击画面放置标记</div>
             </div>
 
             <aside class="studio-sidebar">
@@ -227,8 +225,8 @@ export class AnnotationStudio {
                   <label class="form-label">验收结论</label>
                   <div class="decision-grid">
                     <button type="button" class="decision-card active" data-decision="changes_requested">
-                      <span class="decision-card-title">需修改并回传 Agent</span>
-                      <span class="decision-card-desc">标记任务为「需修改」并通知 Agent 优化</span>
+                      <span class="decision-card-title">需要修改</span>
+                      <span class="decision-card-desc">标记任务为「需修改」，供 Agent 拉取或通过等待通道接收</span>
                     </button>
                     <button type="button" class="decision-card" data-decision="comment">
                       <span class="decision-card-title">仅评论</span>
@@ -247,8 +245,9 @@ export class AnnotationStudio {
                     class="studio-textarea"
                     data-el="comment-input"
                     rows="5"
-                    placeholder="请具体描述需要修改的视觉细节、交互问题或预期效果（支持 ⌘+Enter 快速提交）…"
+                    placeholder="具体描述需要修改的视觉细节、交互问题或预期效果（支持 ⌘+Enter 提交）…"
                   ></textarea>
+                  <div class="field-hint-line" data-el="comment-hint"></div>
                 </div>
 
                 <div class="form-section">
@@ -275,32 +274,18 @@ export class AnnotationStudio {
                 <div class="form-section">
                   <div class="form-label-row">
                     <label class="form-label">附带「我上传」参考附件</label>
-                    <label class="btn btn-xs btn-ghost studio-upload-trigger">
+                    <label class="btn btn-xs btn-secondary studio-upload-trigger">
                       + 上传参考文件
-                      <input type="file" multiple class="hidden" data-el="studio-file-input" />
+                      <input type="file" multiple class="sr-only" data-el="studio-file-input" />
                     </label>
                   </div>
                   <div class="upload-ref-list" data-el="upload-ref-list"></div>
-                </div>
-
-                <div class="form-section">
-                  <label class="toggle-row">
-                    <input type="checkbox" data-el="dispatch-toggle" checked />
-                    <span class="toggle-track"></span>
-                    <span class="toggle-copy">
-                      <span class="toggle-title">自动回传至原 Agent 会话</span>
-                      <span class="toggle-sub">
-                        <span class="agent-badge tone-${agentTone}">${escapeHtml(this.task?.agentName || '')}</span>
-                        <span class="mono">${escapeHtml(shortenSessionId(this.task?.sessionId))}</span>
-                      </span>
-                    </span>
-                  </label>
                 </div>
               </div>
 
               <div class="studio-sidebar-footer">
                 <button type="button" class="btn btn-ghost" data-action="close">取消</button>
-                <button type="button" class="btn btn-primary studio-submit-btn" data-action="submit">提交修改意见并回传</button>
+                <button type="button" class="btn btn-primary studio-submit-btn" data-action="submit">提交修改意见</button>
               </div>
             </aside>
           </div>
@@ -316,13 +301,14 @@ export class AnnotationStudio {
       popoverBadge: this.mountEl.querySelector('[data-el="popover-badge"]'),
       popoverInput: this.mountEl.querySelector('[data-el="popover-input"]'),
       commentInput: this.mountEl.querySelector('[data-el="comment-input"]'),
+      commentHint: this.mountEl.querySelector('[data-el="comment-hint"]'),
       contextInput: this.mountEl.querySelector('[data-el="context-input"]'),
       requiredMark: this.mountEl.querySelector('[data-el="required-mark"]'),
       shapeCount: this.mountEl.querySelector('[data-el="shape-count"]'),
       annotationList: this.mountEl.querySelector('[data-el="annotation-list"]'),
       uploadRefList: this.mountEl.querySelector('[data-el="upload-ref-list"]'),
       studioFileInput: this.mountEl.querySelector('[data-el="studio-file-input"]'),
-      dispatchToggle: this.mountEl.querySelector('[data-el="dispatch-toggle"]'),
+      strokeSeg: this.mountEl.querySelector('[data-el="stroke-seg"]'),
       undoBtn: this.mountEl.querySelector('[data-action="undo"]'),
       redoBtn: this.mountEl.querySelector('[data-action="redo"]'),
       clearBtn: this.mountEl.querySelector('[data-action="clear"]'),
@@ -335,6 +321,7 @@ export class AnnotationStudio {
 
     this.renderUploadRefList();
     this.updateActionButtons();
+    requestAnimationFrame(() => syncSegmentedIndicator(this.els.strokeSeg, '.active'));
   }
 
   bindEvents() {
@@ -365,6 +352,7 @@ export class AnnotationStudio {
         root.querySelectorAll('[data-stroke]').forEach((el) => {
           el.classList.toggle('active', Number(el.dataset.stroke) === this.strokeFactor);
         });
+        syncSegmentedIndicator(this.els.strokeSeg, '.active');
         return;
       }
       if (btn.dataset.decision) {
@@ -374,7 +362,7 @@ export class AnnotationStudio {
         });
         const isChanges = this.decision === 'changes_requested';
         this.els.requiredMark.classList.toggle('hidden', !isChanges);
-        this.els.submitBtn.textContent = isChanges ? '提交修改意见并回传' : '提交评论';
+        this.els.submitBtn.textContent = isChanges ? '提交修改意见' : '提交评论';
         return;
       }
 
@@ -412,6 +400,14 @@ export class AnnotationStudio {
       }
     });
 
+    // Clear inline validation hint as soon as user starts typing
+    this.els.commentInput.addEventListener('input', () => {
+      if (this.els.commentHint?.classList.contains('is-error')) {
+        this.els.commentHint.textContent = '';
+        this.els.commentHint.classList.remove('is-error');
+      }
+    });
+
     // Upload ref checkbox toggles
     this.els.uploadRefList.addEventListener('change', (evt) => {
       const cb = evt.target.closest('input[type="checkbox"][data-upload-id]');
@@ -441,10 +437,6 @@ export class AnnotationStudio {
           this.onToast?.(`上传 ${file.name} 失败：${err.message}`, 'error');
         }
       }
-    });
-
-    this.els.dispatchToggle.addEventListener('change', () => {
-      this.dispatchToAgent = this.els.dispatchToggle.checked;
     });
 
     // Inline pin/text popover submit
@@ -938,8 +930,10 @@ export class AnnotationStudio {
               value="${escapeHtml(s.label || '')}"
               placeholder="补充标注说明（可选）"
             />
-            <span class="ann-pos mono">${pos}</span>
-            <button type="button" class="icon-btn icon-btn-xs" data-remove-shape="${idx}" title="移除此标注">×</button>
+            <span class="ann-pos mono tabular">${pos}</span>
+            <button type="button" class="chip-mini-btn is-danger" data-remove-shape="${idx}" data-tip="移除此标注" aria-label="移除此标注">
+              <svg viewBox="0 0 14 14" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7"/></svg>
+            </button>
           </div>
         `;
       })
@@ -960,13 +954,13 @@ export class AnnotationStudio {
         return `
           <label class="upload-ref-item">
             <input type="checkbox" data-upload-id="${escapeHtml(art.id)}"${checked} />
-            <span class="upload-ref-main">
+            <span class="upload-ref-copy">
               <span class="upload-ref-title">${escapeHtml(art.title)}</span>
               <span class="upload-ref-meta">
-                <span class="source-pill source-user">我上传</span>
+                <span class="source-tag-user">我上传</span>
                 <span>${escapeHtml(kindLabel)}</span>
-                <span>第 ${art.round} 轮</span>
-                ${art.sizeBytes > 0 ? `<span>${formatBytes(art.sizeBytes)}</span>` : ''}
+                <span class="tabular">第 ${art.round} 轮</span>
+                ${art.sizeBytes > 0 ? `<span class="tabular">${formatBytes(art.sizeBytes)}</span>` : ''}
               </span>
             </span>
           </label>
@@ -1004,9 +998,16 @@ export class AnnotationStudio {
 
     const comment = this.els.commentInput.value.trim();
     if (this.decision === 'changes_requested' && !comment) {
-      this.onToast?.('请填写具体的修改意见后再提交', 'error');
+      if (this.els.commentHint) {
+        this.els.commentHint.textContent = '请填写具体的修改意见后再提交';
+        this.els.commentHint.classList.add('is-error');
+      }
       this.els.commentInput.focus();
       return;
+    }
+    if (this.els.commentHint) {
+      this.els.commentHint.textContent = '';
+      this.els.commentHint.classList.remove('is-error');
     }
 
     this.submitting = true;
@@ -1029,13 +1030,13 @@ export class AnnotationStudio {
         rawImageBase64: stripDataUrlPrefix(this.rawDataUrl),
         attachedArtifactIds: Array.from(this.selectedUploadIds),
         contextNote: contextNote || null,
-        dispatchToAgent: this.dispatchToAgent,
       };
 
       const result = await createFeedback(this.task.id, payload);
+      const deliveredWait = result?.feedback?.deliveryState === 'delivered_wait';
       this.onToast?.(
         this.decision === 'changes_requested'
-          ? '已提交修改意见与带标记截图，正在回传至 Agent'
+          ? (deliveredWait ? '已提交修改意见并实时送达等待中的 Agent' : '已提交修改意见与带标记截图')
           : '已提交截图评论',
         'success'
       );

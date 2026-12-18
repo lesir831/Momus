@@ -1,5 +1,6 @@
 // Resources/web/app.js
-// Main application controller for Momus Web Studio (zero external dependencies).
+// Momus Web Studio — Main Application Controller
+// Built with crafted zero-dependency primitives distilled from vibedesign.tips (Tips 001–031).
 
 import {
   ARTIFACT_KIND_META,
@@ -13,7 +14,6 @@ import {
   createFeedback,
   deleteArtifact,
   deleteTask,
-  dispatchFeedback,
   escapeHtml,
   feedbackImageUrl,
   fetchArtifactText,
@@ -28,7 +28,6 @@ import {
   getAgentTone,
   isDownloadableKind,
   isTextPreviewableArtifact,
-  shortenSessionId,
   updateTaskStatus,
   uploadUserArtifact,
 } from './api.js';
@@ -36,21 +35,57 @@ import { AnnotationStudio } from './annotator.js';
 import { LiveViewer } from './live.js';
 import { captureElementToPngDataUrl, renderMarkdown } from './markdown.js';
 import { WebPreviewViewer } from './preview.js';
+import {
+  ToastManager,
+  TooltipManager,
+  attachScrollEdgeFades,
+  closeActivePopover,
+  middleTruncate,
+  middleTruncateFilename,
+  mountCurveLoader,
+  openAnchoredPopover,
+  openConfirmDialog,
+  openPopconfirm,
+  renderFeedbackEmptyIcon,
+  renderNoResultsSvg,
+  renderWorkspaceWireframeSvg,
+  syncSegmentedIndicator,
+  withLockedButton,
+} from './ui.js';
 
 const THEME_KEY = 'momus_theme';
+const FEEDBACK_PREF_KEY = 'momus_feedback_panel';
 
-// Crisp Inline SVG Icons
+// Crisp monochrome inline SVG icons (16px optical grid, 1.55px stroke)
 const ICONS = {
-  sun: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10" cy="10" r="3.5"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"/></svg>',
-  moon: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 11.8A6.8 6.8 0 0 1 8.2 3.5a6.8 6.8 0 1 0 8.3 8.3Z"/></svg>',
-  iphone: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="2.2" width="10" height="15.6" rx="2.2"/><path d="M8.5 15.2h3" stroke-linecap="round"/></svg>',
-  desktop: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="3.2" width="15" height="10.4" rx="1.8"/><path d="M7.2 16.8h5.6M10 13.6v3.2" stroke-linecap="round"/></svg>',
-  globe: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="7.2"/><path d="M2.8 10h14.4M10 2.8c2.2 2.1 3.3 4.5 3.3 7.2S12.2 15.1 10 17.2C7.8 15.1 6.7 12.7 6.7 10S7.8 4.9 10 2.8Z"/></svg>',
-  image: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.8" y="3.5" width="14.4" height="13" rx="2"/><circle cx="7.2" cy="7.8" r="1.3"/><path d="m3.6 14.5 4.2-4 3.2 3 2.1-1.8 3.3 3.3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  video: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="4.2" width="11" height="11.6" rx="2"/><path d="m13.5 8.5 4-2.3v7.6l-4-2.3" stroke-linejoin="round"/></svg>',
-  markdown: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="4" width="15" height="12" rx="1.8"/><path d="M5.2 12.8V7.2l2.3 2.6 2.3-2.6v5.6M13.5 7.4v5.2m0 0-1.7-1.7m1.7 1.7 1.7-1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  file: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5.2 2.8h6.3l3.3 3.3v11.1a1.2 1.2 0 0 1-1.2 1.2H5.2a1.2 1.2 0 0 1-1.2-1.2V4a1.2 1.2 0 0 1 1.2-1.2Z"/><path d="M11.2 2.8v3.6h3.6"/></svg>',
-  download: '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5v9m0 0-3.2-3.2M10 12.5l3.2-3.2M4 15.8h12"/></svg>',
+  iphone:
+    '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="1.8" width="8" height="12.4" rx="1.8"/><path d="M6.8 12.1h2.4" stroke-linecap="round"/></svg>',
+  desktop:
+    '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.8" y="2.5" width="12.4" height="8.4" rx="1.5"/><path d="M5.6 13.5h4.8M8 10.9v2.6" stroke-linecap="round"/></svg>',
+  globe:
+    '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="5.8"/><path d="M2.2 8h11.6M8 2.2c1.7 1.6 2.6 3.6 2.6 5.8S9.7 12.2 8 13.8C6.3 12.2 5.4 10.2 5.4 8S6.3 3.8 8 2.2Z"/></svg>',
+  image:
+    '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2.8" width="12" height="10.4" rx="1.6"/><circle cx="5.6" cy="6.2" r="1"/><path d="m2.8 11.6 3.4-3.2 2.6 2.4 1.7-1.4 2.7 2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  video:
+    '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.8" y="3.4" width="9" height="9.2" rx="1.6"/><path d="m10.8 6.8 3.4-1.9v6.2l-3.4-1.9" stroke-linejoin="round"/></svg>',
+  markdown:
+    '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.8" y="3.2" width="12.4" height="9.6" rx="1.5"/><path d="M4.2 10.2V5.8L6 7.9l1.8-2.1v4.4M10.8 6v4.1m0 0-1.4-1.4m1.4 1.4 1.4-1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  file:
+    '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 2.2h5.1l2.9 2.9v8.7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3.2a1 1 0 0 1 1-1Z"/><path d="M9 2.2v3h3"/></svg>',
+  download:
+    '<svg viewBox="0 0 14 14" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M7 2.2v6.6m0 0L4.6 6.4M7 8.8l2.4-2.4M2.8 11.4h8.4"/></svg>',
+  close:
+    '<svg viewBox="0 0 14 14" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7"/></svg>',
+  copy:
+    '<svg viewBox="0 0 14 14" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4.8" y="4.8" width="7" height="7" rx="1.4"/><path d="M9.2 4.8V3.4A1.2 1.2 0 0 0 8 2.2H3.4A1.2 1.2 0 0 0 2.2 3.4V8a1.2 1.2 0 0 0 1.2 1.2h1.4"/></svg>',
+  archive:
+    '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="12" height="3" rx="1"/><path d="M3.5 6v6.5A1.5 1.5 0 0 0 5 14h6a1.5 1.5 0 0 0 1.5-1.5V6M6.5 9.2h3"/></svg>',
+  link:
+    '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.8 9.2 9.2 6.8M5.2 7.6 3.7 9.1a2.6 2.6 0 1 0 3.7 3.7l1.5-1.5M10.8 8.4l1.5-1.5a2.6 2.6 0 1 0-3.7-3.7L7.1 4.7"/></svg>',
+  trash:
+    '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h10M6 4.5V3.3c0-.4.3-.8.8-.8h2.4c.5 0 .8.4.8.8v1.2M4.3 4.5l.6 8.3c.1.7.6 1.2 1.3 1.2h3.6c.7 0 1.2-.5 1.3-1.2l.6-8.3"/></svg>',
+  check:
+    '<svg viewBox="0 0 14 14" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 7.4 5.6 10.2 11.2 4.2"/></svg>',
 };
 
 function kindIconSvg(kind) {
@@ -77,6 +112,11 @@ class ImageViewer {
 
     this._onWindowMove = (e) => this.handleDragMove(e);
     this._onWindowUp = () => this.handleDragEnd();
+    this._onResize = () => {
+      if (this.els?.img?.naturalWidth && Math.abs(this.zoom - this.fitZoom) < 0.02) {
+        this.fitToStage();
+      }
+    };
 
     this.render();
     this.bindEvents();
@@ -90,23 +130,23 @@ class ImageViewer {
       <div class="viewer-shell image-viewer">
         <div class="viewer-toolbar">
           <div class="toolbar-group">
-            <button type="button" class="btn btn-xs btn-subtle" data-action="zoom-out" title="缩小">−</button>
-            <span class="meta-chip mono" data-el="zoom-chip">100%</span>
-            <button type="button" class="btn btn-xs btn-subtle" data-action="zoom-in" title="放大">+</button>
-            <button type="button" class="btn btn-xs btn-ghost" data-action="zoom-fit">适配</button>
+            <button type="button" class="btn btn-xs btn-secondary icon-only" data-action="zoom-out" data-tip="缩小" aria-label="缩小">−</button>
+            <span class="meta-chip mono tabular" data-el="zoom-chip">100%</span>
+            <button type="button" class="btn btn-xs btn-secondary icon-only" data-action="zoom-in" data-tip="放大" aria-label="放大">+</button>
+            <button type="button" class="btn btn-xs btn-ghost" data-action="zoom-fit">适应窗口</button>
             <button type="button" class="btn btn-xs btn-ghost" data-action="zoom-100">100%</button>
-            <button type="button" class="btn btn-xs btn-ghost" data-action="toggle-checker">透明棋盘</button>
-            <span class="meta-chip mono" data-el="dim-chip">${
+            <button type="button" class="btn btn-xs btn-ghost" data-action="toggle-checker" aria-pressed="false">透明网格</button>
+            <span class="meta-chip subtle mono tabular" data-el="dim-chip">${
               this.artifact.sizeBytes > 0 ? formatBytes(this.artifact.sizeBytes) : '加载中…'
             }</span>
           </div>
           <div class="toolbar-group">
-            <a class="btn btn-sm btn-ghost" href="${downloadHref}" download>下载原文件</a>
+            <a class="btn btn-sm btn-secondary" href="${downloadHref}" download>下载原文件</a>
             <button type="button" class="btn btn-sm btn-primary" data-action="annotate">直接批注</button>
           </div>
         </div>
         <div class="image-stage" data-el="stage">
-          <img class="image-viewer-img" data-el="img" src="${src}" alt="${escapeHtml(this.artifact.title)}" />
+          <img class="image-stage-img is-loading" data-el="img" src="${src}" alt="${escapeHtml(this.artifact.title)}" draggable="false" />
         </div>
       </div>
     `;
@@ -135,19 +175,29 @@ class ImageViewer {
         this.setZoom(1);
       } else if (action === 'toggle-checker') {
         this.checkerboard = !this.checkerboard;
-        this.els.stage.classList.toggle('checkerboard', this.checkerboard);
-        this.els.checkerBtn.classList.toggle('active', this.checkerboard);
+        this.els.stage.classList.toggle('is-checkerboard', this.checkerboard);
+        this.els.checkerBtn.setAttribute('aria-pressed', String(this.checkerboard));
       } else if (action === 'annotate') {
         this.openAnnotation();
       }
     });
 
-    this.els.img.addEventListener('load', () => {
+    const onImageReady = () => {
+      if (!this.els?.img?.isConnected) return;
       const nw = this.els.img.naturalWidth;
       const nh = this.els.img.naturalHeight;
       const sizeText = this.artifact.sizeBytes > 0 ? ` · ${formatBytes(this.artifact.sizeBytes)}` : '';
       this.els.dimChip.textContent = `${nw}×${nh}${sizeText}`;
       this.fitToStage();
+      this.els.img.classList.remove('is-loading');
+    };
+
+    this.els.img.addEventListener('load', () => {
+      if (typeof this.els.img.decode === 'function') {
+        this.els.img.decode().then(onImageReady, onImageReady);
+      } else {
+        onImageReady();
+      }
     });
 
     this.els.stage.addEventListener(
@@ -160,16 +210,17 @@ class ImageViewer {
       { passive: false }
     );
 
-    this.els.stage.addEventListener('mousedown', (evt) => {
+    this.els.stage.addEventListener('pointerdown', (evt) => {
       if (evt.button !== 0) return;
       evt.preventDefault();
       this.dragging = true;
-      this.els.stage.classList.add('dragging');
+      this.els.stage.classList.add('is-panning');
       this.dragStart = { x: evt.clientX, y: evt.clientY, panX: this.panX, panY: this.panY };
     });
 
-    window.addEventListener('mousemove', this._onWindowMove);
-    window.addEventListener('mouseup', this._onWindowUp);
+    window.addEventListener('pointermove', this._onWindowMove);
+    window.addEventListener('pointerup', this._onWindowUp);
+    window.addEventListener('resize', this._onResize);
   }
 
   handleDragMove(evt) {
@@ -182,15 +233,15 @@ class ImageViewer {
   handleDragEnd() {
     if (!this.dragging) return;
     this.dragging = false;
-    this.els.stage.classList.remove('dragging');
+    this.els.stage.classList.remove('is-panning');
   }
 
   fitToStage() {
     const nw = this.els.img.naturalWidth;
     const nh = this.els.img.naturalHeight;
     if (!nw || !nh) return;
-    const sw = Math.max(200, this.els.stage.clientWidth - 40);
-    const sh = Math.max(200, this.els.stage.clientHeight - 40);
+    const sw = Math.max(200, this.els.stage.clientWidth - 48);
+    const sh = Math.max(200, this.els.stage.clientHeight - 48);
     this.fitZoom = Math.min(1, sw / nw, sh / nh);
     this.panX = 0;
     this.panY = 0;
@@ -204,7 +255,7 @@ class ImageViewer {
   }
 
   applyTransform() {
-    this.els.img.style.transform = `translate(${this.panX}px, ${this.panY}px) scale(${this.zoom})`;
+    this.els.img.style.transform = `translate3d(${this.panX}px, ${this.panY}px, 0) scale(${this.zoom})`;
   }
 
   openAnnotation() {
@@ -232,8 +283,9 @@ class ImageViewer {
   }
 
   destroy() {
-    window.removeEventListener('mousemove', this._onWindowMove);
-    window.removeEventListener('mouseup', this._onWindowUp);
+    window.removeEventListener('pointermove', this._onWindowMove);
+    window.removeEventListener('pointerup', this._onWindowUp);
+    window.removeEventListener('resize', this._onResize);
   }
 }
 
@@ -256,16 +308,16 @@ class VideoViewer {
       <div class="viewer-shell video-viewer">
         <div class="viewer-toolbar">
           <div class="toolbar-group">
-            <span class="meta-chip">视频流式播放 (HTTP 206)</span>
-            <span class="meta-chip mono" data-el="time-chip">00:00.0</span>
+            <span class="meta-chip subtle">流式播放 (HTTP 206)</span>
+            <span class="meta-chip mono tabular" data-el="time-chip">00:00.0</span>
             ${
               this.artifact.sizeBytes > 0
-                ? `<span class="meta-chip mono">${formatBytes(this.artifact.sizeBytes)}</span>`
+                ? `<span class="meta-chip subtle mono tabular">${formatBytes(this.artifact.sizeBytes)}</span>`
                 : ''
             }
           </div>
           <div class="toolbar-group">
-            <a class="btn btn-sm btn-ghost" href="${downloadHref}" download>下载原文件</a>
+            <a class="btn btn-sm btn-secondary" href="${downloadHref}" download>下载原文件</a>
             <button type="button" class="btn btn-sm btn-primary" data-action="capture-frame">截取当前帧并批注</button>
           </div>
         </div>
@@ -343,6 +395,7 @@ class MarkdownViewer {
     this.mode = 'rendered';
     this.rawText = '';
     this.destroyed = false;
+    this.stopLoader = null;
 
     this.render();
     this.bindEvents();
@@ -356,23 +409,26 @@ class MarkdownViewer {
       <div class="viewer-shell markdown-viewer">
         <div class="viewer-toolbar">
           <div class="toolbar-group">
-            <div class="segmented" role="group" aria-label="Markdown 视图模式">
-              <button type="button" class="seg-btn active" data-mode="rendered">渲染视图</button>
-              <button type="button" class="seg-btn" data-mode="source">源码视图</button>
+            <div class="segmented" data-el="md-seg" role="group" aria-label="Markdown 视图模式">
+              <button type="button" class="seg-btn is-active" data-mode="rendered" data-label="渲染视图">渲染视图</button>
+              <button type="button" class="seg-btn" data-mode="source" data-label="源码视图">源码视图</button>
             </div>
             ${
               this.artifact.sizeBytes > 0
-                ? `<span class="meta-chip mono">${formatBytes(this.artifact.sizeBytes)}</span>`
+                ? `<span class="meta-chip subtle mono tabular">${formatBytes(this.artifact.sizeBytes)}</span>`
                 : ''
             }
           </div>
           <div class="toolbar-group">
-            <a class="btn btn-sm btn-ghost" href="${downloadHref}" download>下载原文件</a>
+            <a class="btn btn-sm btn-secondary" href="${downloadHref}" download>下载原文件</a>
             <button type="button" class="btn btn-sm btn-primary" data-action="snapshot">截图并批注</button>
           </div>
         </div>
         <div class="markdown-stage" data-el="stage">
-          <div class="empty-state-box">正在加载 Markdown 文档…</div>
+          <div class="empty-state">
+            <div class="curve-loader-slot" data-el="md-loader"></div>
+            <div class="empty-desc">正在加载 Markdown 文档…</div>
+          </div>
         </div>
       </div>
     `;
@@ -380,8 +436,12 @@ class MarkdownViewer {
     this.els = {
       root: this.container.firstElementChild,
       stage: this.container.querySelector('[data-el="stage"]'),
+      seg: this.container.querySelector('[data-el="md-seg"]'),
+      loader: this.container.querySelector('[data-el="md-loader"]'),
       snapshotBtn: this.container.querySelector('[data-action="snapshot"]'),
     };
+    this.stopLoader = mountCurveLoader(this.els.loader, { size: 26, state: 'working' });
+    requestAnimationFrame(() => syncSegmentedIndicator(this.els.seg, '.is-active'));
   }
 
   bindEvents() {
@@ -400,9 +460,10 @@ class MarkdownViewer {
       if (!btn) return;
       if (btn.dataset.mode) {
         this.mode = btn.dataset.mode;
-        this.els.root.querySelectorAll('[data-mode]').forEach((el) => {
-          el.classList.toggle('active', el.dataset.mode === this.mode);
+        this.els.seg.querySelectorAll('[data-mode]').forEach((el) => {
+          el.classList.toggle('is-active', el.dataset.mode === this.mode);
         });
+        syncSegmentedIndicator(this.els.seg, '.is-active');
         this.renderBody();
       } else if (btn.dataset.action === 'snapshot') {
         this.captureSnapshot();
@@ -414,18 +475,23 @@ class MarkdownViewer {
     try {
       this.rawText = await fetchArtifactText(this.artifact.id);
       if (this.destroyed) return;
+      this.stopLoader?.();
       this.renderBody();
     } catch (err) {
       if (this.destroyed) return;
-      this.els.stage.innerHTML = `<div class="empty-state-box"><div class="empty-state-title">读取文档失败</div><div class="empty-state-desc">${escapeHtml(
-        err.message
-      )}</div></div>`;
+      this.stopLoader?.();
+      this.els.stage.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-title">读取文档失败</div>
+          <div class="empty-desc">${escapeHtml(err.message)}</div>
+        </div>
+      `;
     }
   }
 
   renderBody() {
     if (this.mode === 'source') {
-      this.els.stage.innerHTML = `<pre class="markdown-source mono" data-el="capture-target">${escapeHtml(
+      this.els.stage.innerHTML = `<pre class="markdown-raw mono" data-el="capture-target">${escapeHtml(
         this.rawText
       )}</pre>`;
     } else {
@@ -438,36 +504,35 @@ class MarkdownViewer {
   async captureSnapshot() {
     const target = this.els.stage.querySelector('[data-el="capture-target"]');
     if (!target) return;
-    const btn = this.els.snapshotBtn;
-    const orig = btn.textContent;
-    btn.disabled = true;
-    btn.textContent = '截图中…';
-    try {
-      const stageRect = this.els.stage.getBoundingClientRect();
-      const targetRect = target.getBoundingClientRect();
-      const width = Math.min(Math.round(targetRect.width), Math.round(stageRect.width));
-      const height = Math.min(Math.round(targetRect.height), Math.max(480, Math.round(stageRect.height - 20)));
-      const scrollOffset = Math.max(0, Math.round(this.els.stage.scrollTop - 24));
-      const dataUrl = await captureElementToPngDataUrl(target, {
-        width,
-        height,
-        scrollY: scrollOffset,
-      });
-      this.onAnnotate?.({
-        imageDataUrl: dataUrl,
-        artifact: this.artifact,
-        contextNote: `Markdown 文档 · ${this.mode === 'rendered' ? '渲染视图' : '源码视图'}`,
-      });
-    } catch (err) {
-      this.onToast?.(err.message || '截取 Markdown 画面失败', 'error');
-    } finally {
-      btn.disabled = false;
-      btn.textContent = orig;
-    }
+    await withLockedButton(this.els.snapshotBtn, async () => {
+      try {
+        const stageRect = this.els.stage.getBoundingClientRect();
+        const targetRect = target.getBoundingClientRect();
+        const width = Math.min(Math.round(targetRect.width), Math.round(stageRect.width));
+        const height = Math.min(
+          Math.round(targetRect.height),
+          Math.max(480, Math.round(stageRect.height - 20))
+        );
+        const scrollOffset = Math.max(0, Math.round(this.els.stage.scrollTop - 24));
+        const dataUrl = await captureElementToPngDataUrl(target, {
+          width,
+          height,
+          scrollY: scrollOffset,
+        });
+        this.onAnnotate?.({
+          imageDataUrl: dataUrl,
+          artifact: this.artifact,
+          contextNote: `Markdown 文档 · ${this.mode === 'rendered' ? '渲染视图' : '源码视图'}`,
+        });
+      } catch (err) {
+        this.onToast?.(err.message || '截取 Markdown 画面失败', 'error');
+      }
+    });
   }
 
   destroy() {
     this.destroyed = true;
+    this.stopLoader?.();
   }
 }
 
@@ -490,41 +555,40 @@ class FileViewer {
     this.container.innerHTML = `
       <div class="viewer-shell file-viewer">
         <div class="file-stage">
-          <div class="file-detail-card">
-            <div class="file-detail-info">
-              <div class="file-detail-meta">
-                <span class="source-pill ${isUser ? 'source-user' : 'source-agent'}">${
-                  isUser ? '我上传' : 'Agent 提交'
-                }</span>
-                <span class="meta-chip">通用文件</span>
-                <span class="round-pill">第 ${art.round} 轮</span>
+          <div class="file-card">
+            <div class="file-card-left">
+              <div class="file-card-icon" aria-hidden="true">${kindIconSvg(art.kind)}</div>
+              <div class="file-card-info">
+                <div class="file-card-name" data-tip-overflow="${escapeHtml(art.filename || art.title)}">${escapeHtml(
+                  art.filename || art.title
+                )}</div>
+                <div class="file-card-meta">
+                  ${isUser ? '<span class="source-tag-user">我上传</span>' : '<span>Agent 提交</span>'}
+                  <span class="tabular">第 ${art.round} 轮</span>
+                  <span class="mono">${escapeHtml(art.mimeType || 'application/octet-stream')}</span>
+                  <span class="mono tabular">${formatBytes(art.sizeBytes)}</span>
+                  <span data-tip="${escapeHtml(formatFullTime(art.createdAt))}">${formatRelativeTime(art.createdAt)}</span>
+                </div>
+                ${
+                  localPath
+                    ? `<div class="file-card-meta">
+                        <button type="button" class="meta-copy-btn mono" data-copy-path="${escapeHtml(
+                          localPath
+                        )}" data-tip="点击复制本地路径">${escapeHtml(middleTruncate(localPath, 46, 20))}</button>
+                      </div>`
+                    : ''
+                }
               </div>
-              <div class="file-detail-title">${escapeHtml(art.filename || art.title)}</div>
-              <div class="file-detail-meta">
-                <span class="mono">${escapeHtml(art.mimeType || 'application/octet-stream')}</span>
-                <span>·</span>
-                <span class="mono">${formatBytes(art.sizeBytes)}</span>
-                <span>·</span>
-                <span title="${escapeHtml(formatFullTime(art.createdAt))}">${formatRelativeTime(art.createdAt)}</span>
-              </div>
-              ${
-                localPath
-                  ? `<div class="file-detail-meta"><button type="button" class="copy-chip mono" data-copy-path="${escapeHtml(
-                      localPath
-                    )}" title="点击复制本地路径">${escapeHtml(localPath)}</button></div>`
-                  : ''
-              }
             </div>
-            <div>
-              <a class="btn btn-primary" href="${downloadHref}" download>↓ 下载原文件</a>
-            </div>
+            <a class="btn btn-primary" href="${downloadHref}" download>下载原文件</a>
           </div>
+
           <div class="file-text-preview hidden" data-el="text-preview">
-            <div class="file-text-preview-head">
-              <span>文本预览（&lt; 128 KB）</span>
+            <div class="file-text-head">
+              <span>文本预览（&lt; 128 KB）· </span>
               <span class="mono">${escapeHtml(art.filename || art.title)}</span>
             </div>
-            <pre class="mono" data-el="text-body"></pre>
+            <pre class="file-text-body mono" data-el="text-body"></pre>
           </div>
         </div>
       </div>
@@ -551,7 +615,7 @@ class FileViewer {
         box.classList.remove('hidden');
       }
     } catch {
-      // non-fatal; user still has download button
+      // non-fatal
     }
   }
 
@@ -560,10 +624,24 @@ class FileViewer {
   }
 }
 
-// MARK: - Main Studio Application
+// MARK: - Main Momus Application Controller
 
 class MomusApp {
   constructor() {
+    // Tip 023: Enable iOS Safari :active touch responsiveness
+    document.addEventListener('touchstart', () => {}, { passive: true });
+
+    this.toast = new ToastManager();
+    this.tooltips = new TooltipManager();
+
+    let savedFeedbackOpen = true;
+    try {
+      const stored = localStorage.getItem(FEEDBACK_PREF_KEY);
+      if (stored === 'false') savedFeedbackOpen = false;
+    } catch {
+      // ignore
+    }
+
     this.state = {
       health: null,
       sseState: 'connecting',
@@ -580,7 +658,9 @@ class MomusApp {
       detail: null, // { task, artifacts, feedback, reviewUrl }
       selectedRound: 'latest', // 'all' | number | 'latest'
       selectedArtifactId: null,
-      uploads: [], // active streaming uploads
+      desktopFeedbackPref: savedFeedbackOpen,
+      feedbackOpen: false,
+      mobileSidebarOpen: false,
     };
 
     this.currentViewer = null;
@@ -590,8 +670,11 @@ class MomusApp {
     this.sseRefreshTimer = null;
     this.healthTimer = null;
     this.dragDepth = 0;
+    this._wasCompact = this.isCompactViewport();
 
     this.cacheElements();
+    this.initStaticChrome();
+
     this.studio = new AnnotationStudio(this.els.studioMount, {
       onToast: (msg, tone) => this.showToast(msg, tone),
       onSubmitted: () => {
@@ -610,83 +693,169 @@ class MomusApp {
 
     this.initTheme();
     this.bindGlobalEvents();
+    this.applyPanelState();
     this.startRealtime();
     this.boot();
   }
 
   cacheElements() {
     this.els = {
-      sidebar: document.getElementById('sidebar'),
-      sidebarCloseBtn: document.getElementById('sidebar-close-btn'),
+      app: document.getElementById('app'),
       drawerBackdrop: document.getElementById('drawer-backdrop'),
+      sidebar: document.getElementById('sidebar'),
       brandHomeLink: document.getElementById('brand-home-link'),
-      themeToggle: document.getElementById('theme-toggle'),
-      healthBar: document.getElementById('health-bar'),
+      themeSwitch: document.getElementById('theme-switch'),
+      telemetryTrigger: document.getElementById('telemetry-trigger'),
       sseIndicator: document.getElementById('sse-indicator'),
       sseLabel: document.getElementById('sse-label'),
-      daemonMemory: document.getElementById('daemon-memory'),
-      daemonWorkers: document.getElementById('daemon-workers'),
-      daemonAddr: document.getElementById('daemon-addr'),
-      taskSearch: document.getElementById('task-search'),
-      statusPills: document.getElementById('status-pills'),
+      daemonMemBadge: document.getElementById('daemon-mem-badge'),
+
+      searchInput: document.getElementById('search-input'),
+      searchKbd: document.getElementById('search-kbd'),
+      searchClear: document.getElementById('search-clear'),
+      statusTabs: document.getElementById('status-tabs'),
       projectFilter: document.getElementById('project-filter'),
       agentFilter: document.getElementById('agent-filter'),
+      archivedToggle: document.getElementById('archived-toggle'),
       taskList: document.getElementById('task-list'),
 
       welcomeView: document.getElementById('welcome-view'),
+      welcomeMenuBtn: document.getElementById('welcome-menu-btn'),
+      welcomeWireframe: document.getElementById('welcome-wireframe'),
+      copySampleCmd: document.getElementById('copy-sample-cmd'),
+      sampleCliCmd: document.getElementById('sample-cli-cmd'),
       welcomeEndpoints: document.getElementById('welcome-endpoints'),
+
       taskWorkspace: document.getElementById('task-workspace'),
-      taskTitle: document.getElementById('task-title'),
-      taskStatusBadge: document.getElementById('task-status-badge'),
-      taskMetaRow: document.getElementById('task-meta-row'),
-      taskNoteRow: document.getElementById('task-note-row'),
-      roundSelect: document.getElementById('round-select'),
-      uploadBtn: document.getElementById('upload-btn'),
-      uploadInput: document.getElementById('upload-input'),
-      approveBtn: document.getElementById('approve-btn'),
-      archiveBtn: document.getElementById('archive-btn'),
-      deleteTaskBtn: document.getElementById('delete-task-btn'),
-      uploadQueue: document.getElementById('upload-queue'),
-      artifactStrip: document.getElementById('artifact-strip'),
-      viewerStage: document.getElementById('viewer-stage'),
       dropzoneOverlay: document.getElementById('dropzone-overlay'),
+      mobileSidebarBtn: document.getElementById('mobile-sidebar-btn'),
+      taskStatusDot: document.getElementById('task-status-dot'),
+      taskTitle: document.getElementById('task-title'),
+      taskStatusLabel: document.getElementById('task-status-label'),
+      taskAgentDot: document.getElementById('task-agent-dot'),
+      taskAgentName: document.getElementById('task-agent-name'),
+      taskSessionBtn: document.getElementById('task-session-btn'),
+      taskSessionText: document.getElementById('task-session-text'),
+      taskProjectName: document.getElementById('task-project-name'),
+      taskIdText: document.getElementById('task-id-text'),
+      roundSelect: document.getElementById('round-select'),
+      uploadInput: document.getElementById('upload-input'),
+      approveTaskBtn: document.getElementById('approve-task-btn'),
+      toggleFeedbackBtn: document.getElementById('toggle-feedback-btn'),
+      feedbackToggleCount: document.getElementById('feedback-toggle-count'),
+      taskMoreBtn: document.getElementById('task-more-btn'),
+      taskNoteBar: document.getElementById('task-note-bar'),
+
+      stripScrollLeft: document.getElementById('strip-scroll-left'),
+      artifactStrip: document.getElementById('artifact-strip'),
+      stripScrollRight: document.getElementById('strip-scroll-right'),
+      stageContainer: document.getElementById('stage-container'),
 
       feedbackPanel: document.getElementById('feedback-panel'),
-      feedbackDrawerBtn: document.getElementById('feedback-drawer-btn'),
-      feedbackDrawerCount: document.getElementById('feedback-drawer-count'),
-      feedbackCloseBtn: document.getElementById('feedback-close-btn'),
       feedbackCountBadge: document.getElementById('feedback-count-badge'),
-      quickFeedbackBtn: document.getElementById('quick-feedback-btn'),
+      quickCommentBtn: document.getElementById('quick-comment-btn'),
+      closeFeedbackBtn: document.getElementById('close-feedback-btn'),
       feedbackList: document.getElementById('feedback-list'),
 
-      studioMount: document.getElementById('annotation-studio-mount'),
+      studioMount: document.getElementById('studio-mount'),
       lightboxMount: document.getElementById('lightbox-mount'),
       modalMount: document.getElementById('modal-mount'),
-      toastContainer: document.getElementById('toast-container'),
     };
+  }
+
+  initStaticChrome() {
+    // Tip 022: Monochrome wireframe welcome illustration
+    if (this.els.welcomeWireframe) {
+      this.els.welcomeWireframe.innerHTML = renderWorkspaceWireframeSvg();
+    }
+
+    // Tip 008 & 029: Dynamic scroll edge fade masks
+    attachScrollEdgeFades(this.els.taskList, { axis: 'y' });
+    attachScrollEdgeFades(this.els.artifactStrip, { axis: 'x' });
+    attachScrollEdgeFades(this.els.feedbackList, { axis: 'y' });
   }
 
   // MARK: - Theme
 
   initTheme() {
-    let saved = 'dark';
-    try {
-      saved = localStorage.getItem(THEME_KEY) || 'dark';
-    } catch {
-      saved = 'dark';
-    }
-    this.applyTheme(saved === 'light' ? 'light' : 'dark');
+    const current = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+    this.applyTheme(current, { persist: false });
   }
 
-  applyTheme(theme) {
-    document.documentElement.dataset.theme = theme;
-    this.els.themeToggle.innerHTML = theme === 'dark' ? ICONS.sun : ICONS.moon;
-    this.els.themeToggle.title = theme === 'dark' ? '切换浅色工作台' : '切换深色工作台';
-    try {
-      localStorage.setItem(THEME_KEY, theme);
-    } catch {
-      // ignore
+  applyTheme(theme, { persist = true } = {}) {
+    const normalized = theme === 'dark' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = normalized;
+    if (persist) {
+      try {
+        localStorage.setItem(THEME_KEY, normalized);
+      } catch {
+        // ignore
+      }
     }
+    this.els.themeSwitch?.querySelectorAll('[data-theme-set]').forEach((btn) => {
+      const isMatch = btn.dataset.themeSet === normalized;
+      btn.classList.toggle('is-active', isMatch);
+      btn.setAttribute('aria-pressed', String(isMatch));
+    });
+    requestAnimationFrame(() => {
+      syncSegmentedIndicator(this.els.themeSwitch, '.is-active');
+      syncSegmentedIndicator(this.els.statusTabs, '.is-active');
+    });
+  }
+
+  // MARK: - Responsive Panel & Drawer State
+
+  isCompactViewport() {
+    return window.innerWidth <= 1180;
+  }
+
+  isMobileViewport() {
+    return window.innerWidth <= 860;
+  }
+
+  applyPanelState() {
+    const hasTask = Boolean(this.state.activeTaskId && this.state.detail);
+    const shouldOpenFeedback = hasTask && this.state.feedbackOpen;
+    this.els.app.dataset.feedbackOpen = shouldOpenFeedback ? 'true' : 'false';
+    this.els.toggleFeedbackBtn?.setAttribute('aria-pressed', String(shouldOpenFeedback));
+    this.els.sidebar.classList.toggle('is-mobile-open', this.state.mobileSidebarOpen);
+
+    const backdropActive =
+      (this.isMobileViewport() && this.state.mobileSidebarOpen) ||
+      (this.isCompactViewport() && shouldOpenFeedback);
+    this.els.drawerBackdrop.classList.toggle('is-open', backdropActive);
+  }
+
+  toggleFeedbackPanel(forceState = null) {
+    const next = typeof forceState === 'boolean' ? forceState : !this.state.feedbackOpen;
+    this.state.feedbackOpen = next;
+    if (!this.isCompactViewport()) {
+      this.state.desktopFeedbackPref = next;
+      try {
+        localStorage.setItem(FEEDBACK_PREF_KEY, String(next));
+      } catch {
+        // ignore
+      }
+    } else if (next) {
+      this.state.mobileSidebarOpen = false;
+    }
+    this.applyPanelState();
+  }
+
+  setMobileSidebar(open) {
+    this.state.mobileSidebarOpen = Boolean(open);
+    if (open && this.isCompactViewport()) {
+      this.state.feedbackOpen = false;
+    }
+    this.applyPanelState();
+  }
+
+  closeMobileDrawers() {
+    this.state.mobileSidebarOpen = false;
+    if (this.isCompactViewport()) {
+      this.state.feedbackOpen = false;
+    }
+    this.applyPanelState();
   }
 
   // MARK: - Boot & URL Routing
@@ -697,12 +866,13 @@ class MomusApp {
 
     if (initialTaskId) {
       await this.selectTask(initialTaskId, { pushUrl: false });
-    } else if (this.state.tasks.length > 0 && window.innerWidth > 960) {
-      // Keep welcome screen or auto-select? Welcome screen lets users see endpoints cleanly unless a task URL is visited;
-      // actually if tasks exist, clicking one is instant, or stay on welcome when on '/'.
     }
 
     this.healthTimer = setInterval(() => this.loadHealth(), 15000);
+    requestAnimationFrame(() => {
+      syncSegmentedIndicator(this.els.themeSwitch, '.is-active');
+      syncSegmentedIndicator(this.els.statusTabs, '.is-active');
+    });
   }
 
   parseTaskIdFromPath() {
@@ -713,52 +883,121 @@ class MomusApp {
   // MARK: - Event Binding
 
   bindGlobalEvents() {
-    this.els.themeToggle.addEventListener('click', () => {
-      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-      this.applyTheme(next);
+    // Theme segmented switch
+    this.els.themeSwitch.addEventListener('click', (evt) => {
+      const btn = evt.target.closest('[data-theme-set]');
+      if (!btn) return;
+      this.applyTheme(btn.dataset.themeSet);
     });
 
+    // Brand home link
     this.els.brandHomeLink.addEventListener('click', (evt) => {
       evt.preventDefault();
+      this.closeMobileDrawers();
       this.clearSelectedTask({ pushUrl: true });
     });
 
-    // Responsive drawers
-    document.addEventListener('click', (evt) => {
-      if (evt.target.closest('[data-open-sidebar="1"]')) {
-        this.openDrawer('sidebar');
+    // Telemetry Popover (memory, workers, LAN URLs)
+    this.els.telemetryTrigger.addEventListener('click', () => {
+      this.openTelemetryPopover();
+    });
+
+    // Copy sample CLI command on Welcome view
+    this.els.copySampleCmd?.addEventListener('click', async () => {
+      const text = this.els.sampleCliCmd?.textContent?.trim() || '';
+      if (!text) return;
+      const ok = await copyToClipboard(text);
+      if (ok) {
+        this.els.copySampleCmd.textContent = '已复制';
+        setTimeout(() => {
+          if (this.els.copySampleCmd) this.els.copySampleCmd.textContent = '复制命令';
+        }, 1400);
+        this.showToast('已复制示例命令', 'success');
+      } else {
+        this.showToast('无法访问剪贴板', 'error');
       }
     });
-    this.els.sidebarCloseBtn.addEventListener('click', () => this.closeDrawers());
-    this.els.feedbackDrawerBtn.addEventListener('click', () => this.openDrawer('feedback'));
-    this.els.feedbackCloseBtn.addEventListener('click', () => this.closeDrawers());
-    this.els.drawerBackdrop.addEventListener('click', () => this.closeDrawers());
 
-    // Daemon address copy
-    this.els.daemonAddr.addEventListener('click', async () => {
-      const h = this.state.health;
-      const addr = (h?.lanUrls && h.lanUrls[0]) || h?.localUrl || window.location.origin;
-      const ok = await copyToClipboard(addr);
-      this.showToast(ok ? `已复制访问地址：${addr}` : '复制失败', ok ? 'success' : 'error');
-    });
+    // Mobile drawers & right panel toggle
+    this.els.welcomeMenuBtn?.addEventListener('click', () => this.setMobileSidebar(true));
+    this.els.mobileSidebarBtn?.addEventListener('click', () => this.setMobileSidebar(true));
+    this.els.toggleFeedbackBtn?.addEventListener('click', () => this.toggleFeedbackPanel());
+    this.els.closeFeedbackBtn?.addEventListener('click', () => this.toggleFeedbackPanel(false));
+    this.els.drawerBackdrop?.addEventListener('click', () => this.closeMobileDrawers());
 
-    // Filters
-    this.els.taskSearch.addEventListener('input', () => {
-      this.state.filters.q = this.els.taskSearch.value.trim();
+    // Search + `/` shortcut
+    const syncSearchChrome = () => {
+      const hasQuery = this.els.searchInput.value.length > 0;
+      this.els.searchKbd.classList.toggle('hidden', hasQuery);
+      this.els.searchClear.classList.toggle('hidden', !hasQuery);
+    };
+
+    this.els.searchInput.addEventListener('input', () => {
+      syncSearchChrome();
+      this.state.filters.q = this.els.searchInput.value.trim();
       clearTimeout(this.searchDebounce);
-      this.searchDebounce = setTimeout(() => this.loadTasks(), 180);
+      this.searchDebounce = setTimeout(() => this.loadTasks(), 160);
     });
 
-    this.els.statusPills.addEventListener('click', (evt) => {
-      const pill = evt.target.closest('.filter-pill');
-      if (!pill) return;
-      this.state.filters.status = pill.dataset.status || '';
-      this.els.statusPills.querySelectorAll('.filter-pill').forEach((el) => {
-        el.classList.toggle('active', el === pill);
-      });
+    this.els.searchInput.addEventListener('keydown', (evt) => {
+      if (evt.key === 'Escape') {
+        if (this.els.searchInput.value) {
+          this.els.searchInput.value = '';
+          this.state.filters.q = '';
+          syncSearchChrome();
+          this.loadTasks();
+        } else {
+          this.els.searchInput.blur();
+        }
+      }
+    });
+
+    this.els.searchClear.addEventListener('click', () => {
+      this.els.searchInput.value = '';
+      this.state.filters.q = '';
+      syncSearchChrome();
+      this.els.searchInput.focus();
       this.loadTasks();
     });
 
+    window.addEventListener('keydown', (evt) => {
+      if (evt.key === '/' && !evt.metaKey && !evt.ctrlKey && !evt.altKey) {
+        const active = document.activeElement;
+        const isTyping =
+          active &&
+          (active.tagName === 'INPUT' ||
+            active.tagName === 'TEXTAREA' ||
+            active.tagName === 'SELECT' ||
+            active.isContentEditable);
+        if (!isTyping && !this.studio.isOpen) {
+          evt.preventDefault();
+          if (this.isMobileViewport()) this.setMobileSidebar(true);
+          this.els.searchInput.focus();
+          this.els.searchInput.select();
+        }
+      }
+    });
+
+    // Status segmented control
+    this.els.statusTabs.addEventListener('click', (evt) => {
+      const tab = evt.target.closest('.seg-btn');
+      if (!tab) return;
+      this.state.filters.status = tab.dataset.status || '';
+      this.els.archivedToggle.setAttribute('aria-pressed', 'false');
+      this.syncStatusTabsUI();
+      this.loadTasks();
+    });
+
+    // Archived filter toggle
+    this.els.archivedToggle.addEventListener('click', () => {
+      const showingArchived = this.state.filters.status === 'archived';
+      this.state.filters.status = showingArchived ? '' : 'archived';
+      this.els.archivedToggle.setAttribute('aria-pressed', String(!showingArchived));
+      this.syncStatusTabsUI();
+      this.loadTasks();
+    });
+
+    // Project & Agent dropdowns
     this.els.projectFilter.addEventListener('change', () => {
       this.state.filters.project = this.els.projectFilter.value;
       this.loadTasks();
@@ -769,28 +1008,27 @@ class MomusApp {
       this.loadTasks();
     });
 
-    // Task list clicks (including Session ID copy inside card)
+    // Task list clicks + Clear Filters button inside empty state
     this.els.taskList.addEventListener('click', async (evt) => {
-      const copyBtn = evt.target.closest('[data-copy-session]');
-      if (copyBtn) {
-        evt.stopPropagation();
-        await this.handleCopyChip(copyBtn, copyBtn.dataset.copySession, '已复制完整 Session ID');
+      if (evt.target.closest('[data-clear-filters="1"]')) {
+        this.resetFilters();
         return;
       }
       const card = evt.target.closest('[data-task-id]');
       if (!card) return;
-      this.closeDrawers();
+      if (this.isMobileViewport()) this.setMobileSidebar(false);
       await this.selectTask(card.dataset.taskId, { pushUrl: true });
     });
 
-    // Task workspace header actions
-    this.els.taskMetaRow.addEventListener('click', async (evt) => {
-      const copyBtn = evt.target.closest('[data-copy-session]');
-      if (copyBtn) {
-        await this.handleCopyChip(copyBtn, copyBtn.dataset.copySession, '已复制完整 Session ID');
-      }
+    // Session ID copy in task header
+    this.els.taskSessionBtn.addEventListener('click', async () => {
+      const sessionId = this.state.detail?.task?.sessionId;
+      if (!sessionId) return;
+      const ok = await copyToClipboard(sessionId);
+      this.showToast(ok ? `已复制完整 Session ID` : '复制失败', ok ? 'success' : 'error');
     });
 
+    // Round select
     this.els.roundSelect.addEventListener('change', () => {
       const val = this.els.roundSelect.value;
       this.state.selectedRound = val === 'all' ? 'all' : Number(val);
@@ -799,10 +1037,7 @@ class MomusApp {
       this.syncViewerStage({ keepIfSame: true });
     });
 
-    this.els.uploadBtn.addEventListener('click', () => {
-      this.els.uploadInput.click();
-    });
-
+    // Upload input
     this.els.uploadInput.addEventListener('change', () => {
       const files = Array.from(this.els.uploadInput.files || []);
       this.els.uploadInput.value = '';
@@ -811,9 +1046,58 @@ class MomusApp {
       }
     });
 
-    this.els.approveBtn.addEventListener('click', () => this.toggleApproveTask());
-    this.els.archiveBtn.addEventListener('click', () => this.toggleArchiveTask());
-    this.els.deleteTaskBtn.addEventListener('click', () => this.confirmDeleteTask());
+    // Approve button (with Tip 028 width-locked busy state)
+    this.els.approveTaskBtn.addEventListener('click', () => this.toggleApproveTask());
+
+    // Overflow More menu (Archive with Undo Toast / Copy Link / Permanent Delete Dialog)
+    this.els.taskMoreBtn.addEventListener('click', () => this.openTaskMoreMenu());
+
+    // Artifact strip scroll arrows
+    this.els.stripScrollLeft?.addEventListener('click', () => {
+      this.els.artifactStrip.scrollBy({
+        left: -Math.round(this.els.artifactStrip.clientWidth * 0.6),
+        behavior: 'smooth',
+      });
+    });
+    this.els.stripScrollRight?.addEventListener('click', () => {
+      this.els.artifactStrip.scrollBy({
+        left: Math.round(this.els.artifactStrip.clientWidth * 0.6),
+        behavior: 'smooth',
+      });
+    });
+
+    // Artifact strip selection, download & anchored Popconfirm delete
+    this.els.artifactStrip.addEventListener('click', (evt) => {
+      const delBtn = evt.target.closest('[data-delete-artifact]');
+      if (delBtn) {
+        evt.stopPropagation();
+        this.confirmDeleteArtifact(delBtn, delBtn.dataset.deleteArtifact);
+        return;
+      }
+      if (evt.target.closest('a[download]')) {
+        evt.stopPropagation();
+        return;
+      }
+      if (evt.target.closest('[data-trigger-upload="1"]')) {
+        this.els.uploadInput.click();
+        return;
+      }
+      const chip = evt.target.closest('[data-artifact-id]');
+      if (!chip) return;
+      this.state.selectedArtifactId = chip.dataset.artifactId;
+      this.renderArtifactStrip();
+      this.syncViewerStage({ keepIfSame: false });
+    });
+
+    this.els.artifactStrip.addEventListener('keydown', (evt) => {
+      if (evt.key !== 'Enter' && evt.key !== ' ') return;
+      const chip = evt.target.closest('[data-artifact-id]');
+      if (!chip) return;
+      evt.preventDefault();
+      this.state.selectedArtifactId = chip.dataset.artifactId;
+      this.renderArtifactStrip();
+      this.syncViewerStage({ keepIfSame: false });
+    });
 
     // Drag & Drop Manual Upload over Task Workspace
     const ws = this.els.taskWorkspace;
@@ -847,41 +1131,8 @@ class MomusApp {
       }
     });
 
-    // Artifact strip clicks
-    this.els.artifactStrip.addEventListener('click', (evt) => {
-      const delBtn = evt.target.closest('[data-delete-artifact]');
-      if (delBtn) {
-        evt.stopPropagation();
-        this.confirmDeleteArtifact(delBtn.dataset.deleteArtifact);
-        return;
-      }
-      if (evt.target.closest('a[download]')) {
-        evt.stopPropagation();
-        return;
-      }
-      if (evt.target.closest('[data-trigger-upload="1"]')) {
-        this.els.uploadInput.click();
-        return;
-      }
-      const chip = evt.target.closest('[data-artifact-id]');
-      if (!chip) return;
-      this.state.selectedArtifactId = chip.dataset.artifactId;
-      this.renderArtifactStrip();
-      this.syncViewerStage({ keepIfSame: false });
-    });
-
-    this.els.artifactStrip.addEventListener('keydown', (evt) => {
-      if (evt.key !== 'Enter' && evt.key !== ' ') return;
-      const chip = evt.target.closest('[data-artifact-id]');
-      if (!chip) return;
-      evt.preventDefault();
-      this.state.selectedArtifactId = chip.dataset.artifactId;
-      this.renderArtifactStrip();
-      this.syncViewerStage({ keepIfSame: false });
-    });
-
-    // Feedback panel actions
-    this.els.quickFeedbackBtn.addEventListener('click', () => this.openTextFeedbackModal());
+    // Feedback Panel actions
+    this.els.quickCommentBtn.addEventListener('click', () => this.openTextFeedbackDialog());
 
     this.els.feedbackList.addEventListener('click', async (evt) => {
       const thumb = evt.target.closest('[data-lightbox-feedback]');
@@ -898,12 +1149,6 @@ class MomusApp {
         return;
       }
 
-      const dispatchBtn = evt.target.closest('[data-dispatch-feedback]');
-      if (dispatchBtn) {
-        await this.handleRedispatch(dispatchBtn, dispatchBtn.dataset.dispatchFeedback);
-        return;
-      }
-
       const copyFbBtn = evt.target.closest('[data-copy-feedback]');
       if (copyFbBtn) {
         const fb = this.state.detail?.feedback?.find((f) => f.id === copyFbBtn.dataset.copyFeedback);
@@ -914,12 +1159,36 @@ class MomusApp {
             this.state.detail.artifacts || []
           );
           const ok = await copyToClipboard(prompt);
+          if (ok) {
+            const orig = copyFbBtn.innerHTML;
+            copyFbBtn.innerHTML = `${ICONS.check}<span>已复制</span>`;
+            setTimeout(() => {
+              if (copyFbBtn.isConnected) copyFbBtn.innerHTML = orig;
+            }, 1400);
+          }
           this.showToast(
             ok ? '已复制完整结构化反馈（含截图与附件本地路径）' : '复制失败',
             ok ? 'success' : 'error'
           );
         }
       }
+    });
+
+    // Resize sync for segmented controls & responsive panels
+    window.addEventListener('resize', () => {
+      const nowCompact = this.isCompactViewport();
+      if (nowCompact !== this._wasCompact) {
+        this._wasCompact = nowCompact;
+        if (nowCompact) {
+          this.state.feedbackOpen = false;
+        } else {
+          this.state.mobileSidebarOpen = false;
+          this.state.feedbackOpen = this.state.desktopFeedbackPref;
+        }
+      }
+      syncSegmentedIndicator(this.els.themeSwitch, '.is-active');
+      syncSegmentedIndicator(this.els.statusTabs, '.is-active');
+      this.applyPanelState();
     });
 
     // Browser history navigation
@@ -933,26 +1202,35 @@ class MomusApp {
     });
   }
 
+  syncStatusTabsUI() {
+    const cur = this.state.filters.status;
+    this.els.statusTabs.querySelectorAll('.seg-btn').forEach((btn) => {
+      const isActive = cur !== 'archived' && (btn.dataset.status || '') === cur;
+      btn.classList.toggle('is-active', isActive);
+      btn.setAttribute('aria-selected', String(isActive));
+    });
+    syncSegmentedIndicator(this.els.statusTabs, '.is-active');
+  }
+
+  resetFilters() {
+    this.state.filters = { status: '', project: '', agent: '', q: '' };
+    this.els.searchInput.value = '';
+    this.els.searchKbd.classList.remove('hidden');
+    this.els.searchClear.classList.add('hidden');
+    this.els.projectFilter.value = '';
+    this.els.agentFilter.value = '';
+    this.els.archivedToggle.setAttribute('aria-pressed', 'false');
+    this.syncStatusTabsUI();
+    this.loadTasks();
+  }
+
   hasFileDrag(evt) {
     const types = evt.dataTransfer?.types;
     if (!types) return false;
     return Array.from(types).includes('Files');
   }
 
-  openDrawer(which) {
-    this.closeDrawers();
-    this.els.drawerBackdrop.classList.remove('hidden');
-    if (which === 'sidebar') this.els.sidebar.classList.add('drawer-open');
-    if (which === 'feedback') this.els.feedbackPanel.classList.add('drawer-open');
-  }
-
-  closeDrawers() {
-    this.els.sidebar.classList.remove('drawer-open');
-    this.els.feedbackPanel.classList.remove('drawer-open');
-    this.els.drawerBackdrop.classList.add('hidden');
-  }
-
-  // MARK: - SSE & Daemon Health
+  // MARK: - SSE & Daemon Telemetry
 
   startRealtime() {
     this.eventStream = new MomusEventStream({
@@ -961,8 +1239,8 @@ class MomusApp {
         this.els.sseIndicator.dataset.state = state;
         const labelMap = {
           connected: '实时同步',
-          connecting: '连接中…',
-          reconnecting: '重连中…',
+          connecting: '连接中',
+          reconnecting: '重连中',
           error: '已断开',
         };
         this.els.sseLabel.textContent = labelMap[state] || state;
@@ -1003,57 +1281,101 @@ class MomusApp {
       const health = await fetchHealth();
       this.state.health = health;
       const footprint = health.memory?.physicalFootprintBytes ?? 0;
-      const rss = health.memory?.residentBytes ?? 0;
-      const pid = health.memory?.pid ?? '-';
-      this.els.daemonMemory.textContent = `内存 ${formatMemoryMB(footprint)}`;
-      this.els.daemonMemory.classList.toggle('warn', footprint > 25 * 1024 * 1024);
-      this.els.healthBar.title = `MomusDaemon v${health.version || ''} (${
-        health.bundleId || 'net.lesir.momus'
-      })\nPID: ${pid}\n物理内存 (phys_footprint): ${formatMemoryMB(footprint)}\nRSS: ${formatMemoryMB(
-        rss
-      )}\n活跃 SSE 客户端: ${health.activeSseClients ?? 0}`;
-
-      const cap = health.activeCaptureWorkers ?? 0;
-      const prev = health.activeWebPreviews ?? 0;
-      this.els.daemonWorkers.textContent = `采集 ${cap} · 预览 ${prev}`;
-
-      const addrDisplay = `${health.host || '127.0.0.1'}:${health.port || 7890}`;
-      this.els.daemonAddr.textContent = addrDisplay;
-      if (Array.isArray(health.lanUrls) && health.lanUrls.length > 0) {
-        this.els.daemonAddr.title = `点击复制局域网地址：${health.lanUrls[0]}\n本机地址：${health.localUrl}`;
-      }
-
+      this.els.daemonMemBadge.textContent = formatMemoryMB(footprint);
       this.renderWelcomeEndpoints();
     } catch {
-      this.els.daemonMemory.textContent = '离线';
+      this.els.daemonMemBadge.textContent = '离线';
     }
+  }
+
+  openTelemetryPopover() {
+    const h = this.state.health;
+    const footprint = h?.memory?.physicalFootprintBytes ?? 0;
+    const rss = h?.memory?.residentBytes ?? 0;
+    const pid = h?.memory?.pid ?? '—';
+    const cap = h?.activeCaptureWorkers ?? 0;
+    const prev = h?.activeWebPreviews ?? 0;
+    const sse = h?.activeSseClients ?? 0;
+
+    const urls = [];
+    if (h?.localUrl) urls.push({ label: '本机', url: h.localUrl });
+    if (Array.isArray(h?.lanUrls)) {
+      h.lanUrls.forEach((u, i) => urls.push({ label: i === 0 ? '局域网' : `地址 ${i + 1}`, url: u }));
+    }
+
+    openAnchoredPopover(this.els.telemetryTrigger, {
+      className: 'telemetry-popover',
+      align: 'start',
+      contentHtml: `
+        <div class="telemetry-pop-row">
+          <span class="telemetry-pop-label">常驻服务</span>
+          <span class="telemetry-pop-val mono">v${escapeHtml(h?.version || '0.1.0')} · PID ${escapeHtml(String(pid))}</span>
+        </div>
+        <div class="telemetry-pop-row">
+          <span class="telemetry-pop-label">物理内存</span>
+          <span class="telemetry-pop-val mono tabular">${formatMemoryMB(footprint)} (RSS ${formatMemoryMB(rss)})</span>
+        </div>
+        <div class="telemetry-pop-row">
+          <span class="telemetry-pop-label">活跃通道</span>
+          <span class="telemetry-pop-val tabular">采集 ${cap} · 预览 ${prev} · SSE ${sse}</span>
+        </div>
+        ${
+          urls.length > 0
+            ? `<div class="telemetry-pop-urls">
+                ${urls
+                  .map(
+                    (item) => `
+                    <button type="button" class="telemetry-url-btn" data-copy-url="${escapeHtml(item.url)}">
+                      <span class="telemetry-url-meta">
+                        <span class="telemetry-url-tag">${escapeHtml(item.label)}</span>
+                        <span class="telemetry-url-href mono">${escapeHtml(item.url)}</span>
+                      </span>
+                      ${ICONS.copy}
+                    </button>`
+                  )
+                  .join('')}
+              </div>`
+            : ''
+        }
+      `,
+      onMount: (panel, close) => {
+        panel.addEventListener('click', async (evt) => {
+          const btn = evt.target.closest('[data-copy-url]');
+          if (!btn) return;
+          const ok = await copyToClipboard(btn.dataset.copyUrl);
+          this.showToast(ok ? `已复制 ${btn.dataset.copyUrl}` : '复制失败', ok ? 'success' : 'error');
+          close(false);
+        });
+      },
+    });
   }
 
   renderWelcomeEndpoints() {
     const h = this.state.health;
-    if (!h) return;
+    if (!h || !this.els.welcomeEndpoints) return;
     const urls = [];
-    if (h.localUrl) urls.push({ label: '本机地址', url: h.localUrl });
+    if (h.localUrl) urls.push({ label: '本机', url: h.localUrl });
     if (Array.isArray(h.lanUrls)) {
-      h.lanUrls.forEach((u, idx) => urls.push({ label: idx === 0 ? '局域网 / Tailscale' : '其他地址', url: u }));
+      h.lanUrls.forEach((u, idx) => urls.push({ label: idx === 0 ? '局域网 / 远程' : '备选地址', url: u }));
     }
     this.els.welcomeEndpoints.innerHTML = urls
       .map(
         (item) =>
-          `<button type="button" class="copy-chip mono" data-welcome-copy="${escapeHtml(
+          `<button type="button" class="endpoint-chip" data-welcome-copy="${escapeHtml(
             item.url
-          )}" title="点击复制访问地址">${escapeHtml(item.label)}: ${escapeHtml(item.url)}</button>`
+          )}" data-tip="点击复制访问地址">${escapeHtml(item.label)} · ${escapeHtml(item.url)}</button>`
       )
       .join('');
 
     this.els.welcomeEndpoints.querySelectorAll('[data-welcome-copy]').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        await this.handleCopyChip(btn, btn.dataset.welcomeCopy, `已复制 ${btn.dataset.welcomeCopy}`);
+        const ok = await copyToClipboard(btn.dataset.welcomeCopy);
+        this.showToast(ok ? `已复制 ${btn.dataset.welcomeCopy}` : '复制失败', ok ? 'success' : 'error');
       });
     });
   }
 
-  // MARK: - Tasks List & Filters
+  // MARK: - Task List & Filters
 
   async seedFilterOptions() {
     try {
@@ -1081,9 +1403,12 @@ class MomusApp {
       this.renderFilterSelects();
       this.renderTaskList();
     } catch (err) {
-      this.els.taskList.innerHTML = `<div class="empty-state-box"><div class="empty-state-title">加载任务失败</div><div class="empty-state-desc">${escapeHtml(
-        err.message
-      )}</div></div>`;
+      this.els.taskList.innerHTML = `
+        <div class="empty-state is-compact">
+          <div class="empty-title">加载任务失败</div>
+          <div class="empty-desc">${escapeHtml(err.message)}</div>
+        </div>
+      `;
     }
   }
 
@@ -1103,7 +1428,7 @@ class MomusApp {
 
     const curAgent = this.state.filters.agent;
     this.els.agentFilter.innerHTML =
-      '<option value="">全部 Agent</option>' +
+      '<option value="">全部智能体</option>' +
       agents
         .map(
           (a) =>
@@ -1115,63 +1440,71 @@ class MomusApp {
   renderTaskList() {
     const tasks = this.state.tasks;
     if (!tasks.length) {
-      const hasFilter =
+      const hasFilter = Boolean(
         this.state.filters.status ||
-        this.state.filters.project ||
-        this.state.filters.agent ||
-        this.state.filters.q;
-      this.els.taskList.innerHTML = `
-        <div class="empty-state-box">
-          <div class="empty-state-title">${hasFilter ? '没有匹配当前筛选的任务' : '暂无验收任务'}</div>
-          <div class="empty-state-desc">${
-            hasFilter
-              ? '尝试切换状态筛选或清空搜索关键词'
-              : '在任意 Coding Agent 中运行 momus submit 后，任务将实时出现在这里。'
-          }</div>
-        </div>
-      `;
+          this.state.filters.project ||
+          this.state.filters.agent ||
+          this.state.filters.q
+      );
+      if (hasFilter) {
+        this.els.taskList.innerHTML = `
+          <div class="empty-state is-compact">
+            ${renderNoResultsSvg()}
+            <div class="empty-title">无匹配任务</div>
+            <div class="empty-desc">尝试调整状态、项目筛选或清除搜索关键词</div>
+            <div class="empty-actions">
+              <button type="button" class="btn btn-xs btn-secondary" data-clear-filters="1">清除筛选</button>
+            </div>
+          </div>
+        `;
+      } else {
+        this.els.taskList.innerHTML = `
+          <div class="empty-state is-compact">
+            ${renderNoResultsSvg()}
+            <div class="empty-title">暂无验收任务</div>
+            <div class="empty-desc">在终端或 Coding Agent 中运行 momus submit 后，任务将实时出现在此处。</div>
+          </div>
+        `;
+      }
       return;
     }
 
     this.els.taskList.innerHTML = tasks
       .map((t) => {
-        const active = t.id === this.state.activeTaskId ? ' active' : '';
+        const active = t.id === this.state.activeTaskId ? ' is-active' : '';
         const st = STATUS_META[t.status] || { label: t.status, tone: 'pending' };
-        const tone = getAgentTone(t.agentName);
+        const agentTone = getAgentTone(t.agentName);
         const artCount = t.artifactCount ?? 0;
         const userCount = t.userUploadCount ?? 0;
         const fbCount = t.feedbackCount ?? 0;
 
         return `
-          <article class="task-card${active}" data-task-id="${escapeHtml(t.id)}" role="listitem">
+          <button type="button" class="task-card${active}" data-task-id="${escapeHtml(t.id)}" role="listitem">
             <div class="task-card-top">
-              <div class="task-card-title" title="${escapeHtml(t.taskName)}">${escapeHtml(t.taskName)}</div>
-              <div class="task-card-badges">
-                <span class="round-pill">第 ${t.currentRound} 轮</span>
-                <span class="status-pill tone-${st.tone}">${st.label}</span>
-              </div>
+              <span class="task-card-title">${escapeHtml(t.taskName)}</span>
+              <span class="task-card-status" data-tip="${escapeHtml(st.label)} · 第 ${t.currentRound} 轮">
+                <span class="status-dot tone-${st.tone}" aria-hidden="true"></span>
+              </span>
             </div>
-            <div class="task-card-mid">
-              <span class="agent-badge tone-${tone}">${escapeHtml(t.agentName)}</span>
-              <button
-                type="button"
-                class="copy-chip mono"
-                data-copy-session="${escapeHtml(t.sessionId)}"
-                title="点击复制完整 Session ID：${escapeHtml(t.sessionId)}"
-              >${escapeHtml(shortenSessionId(t.sessionId))}</button>
-              <span class="task-project-chip" title="${escapeHtml(t.projectPath || t.projectName)}">${escapeHtml(
-                t.projectName
-              )}</span>
+            <div class="task-card-meta">
+              <span class="agent-dot tone-${agentTone}" aria-hidden="true"></span>
+              <span class="task-card-agent">${escapeHtml(t.agentName)}</span>
+              <span aria-hidden="true">·</span>
+              <span class="task-card-project">${escapeHtml(t.projectName)}</span>
+              <span aria-hidden="true">·</span>
+              <span class="tabular">R${t.currentRound}</span>
             </div>
             <div class="task-card-foot">
-              <div class="task-counts">
-                <span>交付物 ${artCount}</span>
-                ${userCount > 0 ? `<span class="task-user-upload-pill">我上传 ${userCount}</span>` : ''}
-                <span>反馈 ${fbCount}</span>
-              </div>
-              <span title="${escapeHtml(formatFullTime(t.updatedAt))}">${formatRelativeTime(t.updatedAt)}</span>
+              <span class="task-card-counts tabular">
+                <span>${artCount} 产物</span>
+                ${userCount > 0 ? `<span class="task-card-user-tag">我上传 ${userCount}</span>` : ''}
+                ${fbCount > 0 ? `<span>${fbCount} 反馈</span>` : ''}
+              </span>
+              <span class="tabular" data-tip="${escapeHtml(formatFullTime(t.updatedAt))}">${formatRelativeTime(
+                t.updatedAt
+              )}</span>
             </div>
-          </article>
+          </button>
         `;
       })
       .join('');
@@ -1192,9 +1525,11 @@ class MomusApp {
     }
 
     if (isSwitchingTask) {
+      closeActivePopover();
       this.destroyCurrentViewer();
       this.state.selectedRound = 'latest';
       this.state.selectedArtifactId = null;
+      this.state.feedbackOpen = !this.isCompactViewport() && this.state.desktopFeedbackPref;
     }
 
     this.renderTaskList();
@@ -1202,17 +1537,19 @@ class MomusApp {
   }
 
   clearSelectedTask({ pushUrl = true } = {}) {
+    closeActivePopover();
     this.destroyCurrentViewer();
     this.state.activeTaskId = null;
     this.state.detail = null;
     this.state.selectedArtifactId = null;
+    this.state.feedbackOpen = false;
     if (pushUrl && window.location.pathname !== '/') {
       window.history.pushState({}, '', '/');
     }
     this.els.taskWorkspace.classList.add('hidden');
-    this.els.feedbackPanel.classList.add('hidden');
     this.els.welcomeView.classList.remove('hidden');
-    document.title = 'Momus · 智能体交付交互验收工作台';
+    this.applyPanelState();
+    document.title = 'Momus · 交互验收工作台';
     this.renderTaskList();
   }
 
@@ -1229,14 +1566,13 @@ class MomusApp {
         reviewUrl: resp.reviewUrl || null,
       };
 
-      // If agent submitted a brand new round, switch round selector to latest automatically
       if (prevRound != null && resp.task.currentRound > prevRound) {
         this.state.selectedRound = 'latest';
       }
 
       this.els.welcomeView.classList.add('hidden');
       this.els.taskWorkspace.classList.remove('hidden');
-      this.els.feedbackPanel.classList.remove('hidden');
+      this.applyPanelState();
 
       this.renderTaskHeader();
       this.ensureSelectedArtifact();
@@ -1259,32 +1595,33 @@ class MomusApp {
 
     document.title = `${task.taskName} · Momus`;
     this.els.taskTitle.textContent = task.taskName;
-    this.els.taskTitle.title = task.taskName;
+    this.els.taskTitle.setAttribute('data-tip-overflow', task.taskName);
 
     const st = STATUS_META[task.status] || { label: task.status, tone: 'pending' };
-    this.els.taskStatusBadge.className = `status-pill tone-${st.tone}`;
-    this.els.taskStatusBadge.textContent = st.label;
+    this.els.taskStatusDot.className = `status-dot is-lg tone-${st.tone}`;
+    this.els.taskStatusLabel.className = `status-inline tone-${st.tone}`;
+    this.els.taskStatusLabel.textContent = st.label;
 
-    const tone = getAgentTone(task.agentName);
-    this.els.taskMetaRow.innerHTML = `
-      <span class="agent-badge tone-${tone}">${escapeHtml(task.agentName)}</span>
-      <button
-        type="button"
-        class="copy-chip mono"
-        data-copy-session="${escapeHtml(task.sessionId)}"
-        title="点击复制完整 Session ID：${escapeHtml(task.sessionId)}"
-      >Session: ${escapeHtml(shortenSessionId(task.sessionId))}</button>
-      <span class="meta-chip" title="项目路径：${escapeHtml(task.projectPath)}">项目: ${escapeHtml(
-        task.projectName
-      )}</span>
-      <span class="meta-chip mono" title="任务 ID">${escapeHtml(task.id)}</span>
-    `;
+    const agentTone = getAgentTone(task.agentName);
+    this.els.taskAgentDot.className = `agent-dot tone-${agentTone}`;
+    this.els.taskAgentName.textContent = task.agentName || 'unknown';
+
+    const sessionDisplay = middleTruncate(task.sessionId || '-', 16, 4);
+    this.els.taskSessionText.textContent = sessionDisplay;
+    this.els.taskSessionBtn.setAttribute(
+      'data-tip',
+      `点击复制完整 Session ID：${task.sessionId || '-'}`
+    );
+
+    this.els.taskProjectName.textContent = task.projectName || '—';
+    this.els.taskProjectName.setAttribute('data-tip-overflow', task.projectPath || task.projectName || '');
+    this.els.taskIdText.textContent = task.id;
 
     if (task.note) {
-      this.els.taskNoteRow.textContent = `轮次备注：${task.note}`;
-      this.els.taskNoteRow.classList.remove('hidden');
+      this.els.taskNoteBar.textContent = `轮次备注：${task.note}`;
+      this.els.taskNoteBar.classList.remove('hidden');
     } else {
-      this.els.taskNoteRow.classList.add('hidden');
+      this.els.taskNoteBar.classList.add('hidden');
     }
 
     // Round selector
@@ -1295,25 +1632,28 @@ class MomusApp {
     const activeRoundVal =
       this.state.selectedRound === 'latest' ? task.currentRound : this.state.selectedRound;
 
-    const options = [`<option value="all"${activeRoundVal === 'all' ? ' selected' : ''}>全部轮次</option>`];
+    const options = [
+      `<option value="all"${activeRoundVal === 'all' ? ' selected' : ''}>全部轮次</option>`,
+    ];
     for (let r = maxRound; r >= 1; r -= 1) {
-      const suffix = r === task.currentRound ? '（当前）' : '';
+      const suffix = r === task.currentRound ? ' · 当前' : '';
       options.push(
         `<option value="${r}"${activeRoundVal === r ? ' selected' : ''}>第 ${r} 轮${suffix}</option>`
       );
     }
     this.els.roundSelect.innerHTML = options.join('');
 
-    // Approve & Archive buttons reflect current state cleanly
-    if (task.status === 'approved') {
-      this.els.approveBtn.textContent = '↺ 重新待验收';
-      this.els.approveBtn.className = 'btn btn-sm btn-ghost';
-    } else {
-      this.els.approveBtn.textContent = '✓ 验收通过';
-      this.els.approveBtn.className = 'btn btn-sm btn-success';
+    // Approve button visual state
+    const isApproved = task.status === 'approved';
+    this.els.approveTaskBtn.classList.toggle('is-approved', isApproved);
+    const labelEl = this.els.approveTaskBtn.querySelector('[data-el="approve-label"]');
+    if (labelEl) {
+      labelEl.textContent = isApproved ? '已通过' : '验收通过';
     }
-
-    this.els.archiveBtn.textContent = task.status === 'archived' ? '取消归档' : '归档';
+    this.els.approveTaskBtn.setAttribute(
+      'data-tip',
+      isApproved ? '点击恢复为「待验收」状态' : '标记此任务为验收通过'
+    );
   }
 
   getVisibleArtifacts() {
@@ -1322,7 +1662,9 @@ class MomusApp {
     const all = detail.artifacts || [];
     if (this.state.selectedRound === 'all') return all;
     const roundNum =
-      this.state.selectedRound === 'latest' ? detail.task.currentRound : Number(this.state.selectedRound);
+      this.state.selectedRound === 'latest'
+        ? detail.task.currentRound
+        : Number(this.state.selectedRound);
     return all.filter((a) => a.round === roundNum);
   }
 
@@ -1343,13 +1685,10 @@ class MomusApp {
     const showRound = this.state.selectedRound === 'all';
 
     if (visible.length === 0) {
-      const taskId = this.state.detail?.task?.id || '';
       this.els.artifactStrip.innerHTML = `
-        <div class="artifact-empty-strip">
-          <span>当前轮次暂无交付物。你可以拖入本地文件或点击右侧上传参考附件（「我上传」），或在 Agent 中运行 <code class="mono">momus add --task-id ${escapeHtml(
-            taskId
-          )} ...</code></span>
-          <button type="button" class="btn btn-xs btn-subtle" data-trigger-upload="1">↑ 上传附件</button>
+        <div class="toolbar-group" style="padding:2px 0;font-size:12px;color:var(--ink-soft);">
+          <span>当前轮次暂无交付物，可拖入本地文件或点击上传附件（「我上传」）</span>
+          <button type="button" class="btn btn-xs btn-secondary" data-trigger-upload="1">上传附件</button>
         </div>
       `;
       return;
@@ -1357,39 +1696,46 @@ class MomusApp {
 
     this.els.artifactStrip.innerHTML = visible
       .map((art) => {
-        const active = art.id === this.state.selectedArtifactId ? ' active' : '';
+        const active = art.id === this.state.selectedArtifactId ? ' is-active' : '';
         const meta = ARTIFACT_KIND_META[art.kind] || { label: art.kind, short: art.kind };
         const isUser = art.source === 'user';
         const canDownload = isDownloadableKind(art.kind);
         const dlUrl = canDownload ? artifactContentUrl(art.id, { download: true }) : '';
+        const shortName = middleTruncateFilename(art.title || art.filename || meta.label, 26);
 
         return `
-          <div class="artifact-chip${active}" data-artifact-id="${escapeHtml(art.id)}" role="button" tabindex="0">
-            <span class="artifact-chip-icon" title="${escapeHtml(meta.label)}">${kindIconSvg(art.kind)}</span>
-            <div class="artifact-chip-body">
-              <div class="artifact-chip-title" title="${escapeHtml(art.title)}">${escapeHtml(art.title)}</div>
-              <div class="artifact-chip-meta">
-                <span class="source-pill ${isUser ? 'source-user' : 'source-agent'}">${
-                  isUser ? '我上传' : 'Agent 提交'
-                }</span>
-                <span>${escapeHtml(meta.label)}</span>
-                ${showRound ? `<span>R${art.round}</span>` : ''}
-                ${art.sizeBytes > 0 ? `<span class="mono">${formatBytes(art.sizeBytes)}</span>` : ''}
-              </div>
-            </div>
-            <div class="artifact-chip-actions">
+          <div class="artifact-chip${active}" data-artifact-id="${escapeHtml(art.id)}" role="tab" aria-selected="${
+            active ? 'true' : 'false'
+          }" tabindex="0">
+            <span class="artifact-chip-icon" data-tip="${escapeHtml(meta.label)}" aria-hidden="true">${kindIconSvg(
+              art.kind
+            )}</span>
+            <span class="artifact-chip-copy">
+              <span class="artifact-chip-title" data-tip-overflow="${escapeHtml(art.title)}">${escapeHtml(
+                shortName
+              )}</span>
+              ${isUser ? '<span class="source-tag-user">我上传</span>' : ''}
+              ${showRound ? `<span class="artifact-chip-sub tabular">R${art.round}</span>` : ''}
+              ${
+                art.sizeBytes > 0
+                  ? `<span class="artifact-chip-sub mono tabular">${formatBytes(art.sizeBytes)}</span>`
+                  : ''
+              }
+            </span>
+            <span class="artifact-chip-actions">
               ${
                 canDownload
-                  ? `<a class="icon-btn icon-btn-xs" href="${dlUrl}" download title="下载原文件">${ICONS.download}</a>`
+                  ? `<a class="chip-mini-btn" href="${dlUrl}" download data-tip="下载原文件" aria-label="下载原文件">${ICONS.download}</a>`
                   : ''
               }
               <button
                 type="button"
-                class="icon-btn icon-btn-xs icon-btn-danger"
+                class="chip-mini-btn is-danger"
                 data-delete-artifact="${escapeHtml(art.id)}"
-                title="删除此交付物"
-              >×</button>
-            </div>
+                data-tip="移除此交付物"
+                aria-label="移除此交付物"
+              >${ICONS.close}</button>
+            </span>
           </div>
         `;
       })
@@ -1403,14 +1749,14 @@ class MomusApp {
       try {
         this.currentViewer.destroy();
       } catch {
-        // ignore cleanup error
+        // ignore
       }
     }
     this.currentViewer = null;
     this.mountedArtifactId = null;
     this.mountedArtifactKind = null;
-    if (this.els?.viewerStage) {
-      this.els.viewerStage.innerHTML = '';
+    if (this.els?.stageContainer) {
+      this.els.stageContainer.innerHTML = '';
     }
   }
 
@@ -1420,12 +1766,19 @@ class MomusApp {
 
     if (!artifact) {
       this.destroyCurrentViewer();
-      this.els.viewerStage.innerHTML = `
-        <div class="empty-state-box" style="margin:auto;">
-          <div class="empty-state-title">尚无待预览的交付物</div>
-          <div class="empty-state-desc">直接将图片、视频、Markdown、HTML 或任意文件拖拽到此工作区即可上传并标注为「我上传」。</div>
+      this.els.stageContainer.innerHTML = `
+        <div class="empty-state" style="margin:auto;">
+          ${renderWorkspaceWireframeSvg()}
+          <div class="empty-title">尚无待预览的交付物</div>
+          <div class="empty-desc">将图片、视频、Markdown、HTML 或任意本地文件直接拖拽到此工作区，将自动标注为「我上传」。</div>
+          <div class="empty-actions">
+            <button type="button" class="btn btn-sm btn-secondary" data-empty-upload="1">选择本地文件</button>
+          </div>
         </div>
       `;
+      this.els.stageContainer
+        .querySelector('[data-empty-upload="1"]')
+        ?.addEventListener('click', () => this.els.uploadInput.click());
       return;
     }
 
@@ -1451,17 +1804,17 @@ class MomusApp {
     };
 
     if (artifact.kind === 'ios_simulator' || artifact.kind === 'macos_app') {
-      this.currentViewer = new LiveViewer(this.els.viewerStage, callbacks);
+      this.currentViewer = new LiveViewer(this.els.stageContainer, callbacks);
     } else if (artifact.kind === 'web_source' || artifact.kind === 'web_url') {
-      this.currentViewer = new WebPreviewViewer(this.els.viewerStage, callbacks);
+      this.currentViewer = new WebPreviewViewer(this.els.stageContainer, callbacks);
     } else if (artifact.kind === 'image') {
-      this.currentViewer = new ImageViewer(this.els.viewerStage, callbacks);
+      this.currentViewer = new ImageViewer(this.els.stageContainer, callbacks);
     } else if (artifact.kind === 'video') {
-      this.currentViewer = new VideoViewer(this.els.viewerStage, callbacks);
+      this.currentViewer = new VideoViewer(this.els.stageContainer, callbacks);
     } else if (artifact.kind === 'markdown') {
-      this.currentViewer = new MarkdownViewer(this.els.viewerStage, callbacks);
+      this.currentViewer = new MarkdownViewer(this.els.stageContainer, callbacks);
     } else {
-      this.currentViewer = new FileViewer(this.els.viewerStage, callbacks);
+      this.currentViewer = new FileViewer(this.els.stageContainer, callbacks);
     }
   }
 
@@ -1498,154 +1851,212 @@ class MomusApp {
     this.state.selectedArtifactId = target.id;
     this.renderArtifactStrip();
     this.syncViewerStage({ keepIfSame: false });
-    this.closeDrawers();
+    if (this.isCompactViewport()) {
+      this.toggleFeedbackPanel(false);
+    }
   }
 
-  // MARK: - Streaming Manual Uploads (「我上传」)
+  // MARK: - Streaming Manual Uploads (Tip 016 In-Place Progress -> Result Toast)
 
   async uploadFiles(files) {
     const task = this.state.detail?.task;
-    if (!task) return;
+    if (!task || !files.length) return;
 
     const round =
       this.state.selectedRound === 'all' || this.state.selectedRound === 'latest'
         ? task.currentRound
         : Number(this.state.selectedRound);
 
+    const totalFiles = files.length;
+    const firstName = middleTruncateFilename(files[0].name || '文件', 22);
+    const progToast = this.toast.progress(
+      totalFiles === 1 ? `正在上传 ${firstName}…` : `正在上传 ${totalFiles} 个文件…`
+    );
+
+    let uploadedCount = 0;
     let lastUploaded = null;
+    let lastError = null;
 
-    for (const file of files) {
-      const uploadId = `up_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      const entry = {
-        id: uploadId,
-        name: file.name,
-        percent: 0,
-        loaded: 0,
-        total: file.size || 0,
-      };
-      this.state.uploads.push(entry);
-      this.renderUploadQueue();
-
+    for (let i = 0; i < totalFiles; i += 1) {
+      const file = files[i];
+      const displayName = middleTruncateFilename(file.name || '文件', 22);
       try {
         const resp = await uploadUserArtifact(task.id, file, {
           round,
-          onProgress: ({ loaded, total, percent }) => {
-            entry.loaded = loaded;
-            entry.total = total;
-            entry.percent = percent;
-            this.renderUploadQueue();
+          onProgress: ({ percent }) => {
+            const overall = Math.round(((i + percent / 100) / totalFiles) * 100);
+            const label =
+              totalFiles === 1
+                ? `正在上传 ${displayName} (${percent}%)`
+                : `正在上传 (${i + 1}/${totalFiles}) ${displayName} (${percent}%)`;
+            progToast.update(label, overall);
           },
         });
+        uploadedCount += 1;
         lastUploaded = resp.artifact || null;
-        this.showToast(`已上传「${file.name}」，标注为「我上传」`, 'success');
       } catch (err) {
-        this.showToast(`上传 ${file.name} 失败：${err.message}`, 'error');
-      } finally {
-        this.state.uploads = this.state.uploads.filter((u) => u.id !== uploadId);
-        this.renderUploadQueue();
+        lastError = err;
       }
     }
 
-    if (lastUploaded && this.state.activeTaskId === task.id) {
-      this.state.selectedArtifactId = lastUploaded.id;
-      await this.loadTaskDetail(task.id, { silent: true, keepViewerIfSame: false });
-      await this.loadTasks();
+    if (uploadedCount > 0) {
+      const doneMsg =
+        uploadedCount === 1
+          ? `已上传「${middleTruncateFilename(lastUploaded?.title || files[0].name, 22)}」，标注为「我上传」`
+          : `已上传 ${uploadedCount} 个参考附件，标注为「我上传」`;
+      progToast.resolve(doneMsg, 'success');
+
+      if (lastUploaded && this.state.activeTaskId === task.id) {
+        this.state.selectedArtifactId = lastUploaded.id;
+        await this.loadTaskDetail(task.id, { silent: true, keepViewerIfSame: false });
+        await this.loadTasks();
+      }
+    } else {
+      progToast.resolve(`上传失败：${lastError?.message || '未知错误'}`, 'error', 4600);
     }
   }
 
-  renderUploadQueue() {
-    if (this.state.uploads.length === 0) {
-      this.els.uploadQueue.classList.add('hidden');
-      this.els.uploadQueue.innerHTML = '';
-      return;
-    }
-    this.els.uploadQueue.classList.remove('hidden');
-    this.els.uploadQueue.innerHTML = this.state.uploads
-      .map(
-        (u) => `
-        <div class="upload-item">
-          <span class="source-pill source-user">我上传</span>
-          <span class="upload-item-name" title="${escapeHtml(u.name)}">${escapeHtml(u.name)}</span>
-          <div class="upload-bar-track"><div class="upload-bar-fill" style="width:${u.percent}%"></div></div>
-          <span class="upload-item-pct mono">${u.percent}%</span>
-        </div>
-      `
-      )
-      .join('');
-  }
-
-  // MARK: - Task & Artifact Mutations
+  // MARK: - Task & Artifact Mutations (Tip 009 Interruption-Matched Overlays)
 
   async toggleApproveTask() {
     const task = this.state.detail?.task;
     if (!task) return;
     const nextStatus = task.status === 'approved' ? 'pending_review' : 'approved';
-    try {
-      if (nextStatus === 'approved') {
-        // Also record an approved feedback entry if user wants clean timeline & wakes any `momus wait`!
-        await createFeedback(task.id, {
-          round: task.currentRound,
-          decision: 'approved',
-          comment: '验收通过',
-          dispatchToAgent: false,
-        });
-      } else {
-        await updateTaskStatus(task.id, nextStatus);
+
+    await withLockedButton(this.els.approveTaskBtn, async () => {
+      try {
+        if (nextStatus === 'approved') {
+          await createFeedback(task.id, {
+            round: task.currentRound,
+            decision: 'approved',
+            comment: '验收通过',
+          });
+        } else {
+          await updateTaskStatus(task.id, nextStatus);
+        }
+        this.showToast(
+          nextStatus === 'approved' ? '任务已标记为验收通过' : '任务已恢复为待验收',
+          'success'
+        );
+        await Promise.all([
+          this.loadTaskDetail(task.id, { silent: true, keepViewerIfSame: true }),
+          this.loadTasks(),
+        ]);
+      } catch (err) {
+        this.showToast(err.message || '更新任务状态失败', 'error');
       }
-      this.showToast(nextStatus === 'approved' ? '任务已标记为验收通过' : '任务已恢复为待验收', 'success');
-      await Promise.all([
-        this.loadTaskDetail(task.id, { silent: true, keepViewerIfSame: true }),
-        this.loadTasks(),
-      ]);
-    } catch (err) {
-      this.showToast(err.message || '更新任务状态失败', 'error');
-    }
+    });
   }
 
-  async toggleArchiveTask() {
+  openTaskMoreMenu() {
     const task = this.state.detail?.task;
     if (!task) return;
-    const nextStatus = task.status === 'archived' ? 'pending_review' : 'archived';
+    const isArchived = task.status === 'archived';
+
+    openAnchoredPopover(this.els.taskMoreBtn, {
+      align: 'end',
+      contentHtml: `
+        <button type="button" class="vdt-menu-item" data-menu-act="archive">
+          ${ICONS.archive}
+          <span>${isArchived ? '取消归档' : '归档任务'}</span>
+        </button>
+        <button type="button" class="vdt-menu-item" data-menu-act="copy-link">
+          ${ICONS.link}
+          <span>复制任务链接</span>
+        </button>
+        <div class="vdt-menu-sep" role="separator"></div>
+        <button type="button" class="vdt-menu-item is-danger" data-menu-act="delete">
+          ${ICONS.trash}
+          <span>永久删除任务…</span>
+        </button>
+      `,
+      onMount: (panel, close) => {
+        panel.addEventListener('click', async (evt) => {
+          const item = evt.target.closest('[data-menu-act]');
+          if (!item) return;
+          const act = item.dataset.menuAct;
+          close(false);
+
+          if (act === 'archive') {
+            await this.toggleArchiveWithUndo(task);
+          } else if (act === 'copy-link') {
+            const url = this.state.detail?.reviewUrl || window.location.href;
+            const ok = await copyToClipboard(url);
+            this.showToast(ok ? '已复制任务链接' : '复制失败', ok ? 'success' : 'error');
+          } else if (act === 'delete') {
+            this.confirmDeleteTask(task);
+          }
+        });
+      },
+    });
+  }
+
+  /**
+   * Tip 009 & 016: Reversible Archive executes immediately with an Undo Toast + countdown ring.
+   */
+  async toggleArchiveWithUndo(task) {
+    const prevStatus = task.status;
+    const nextStatus = prevStatus === 'archived' ? 'pending_review' : 'archived';
     try {
       await updateTaskStatus(task.id, nextStatus);
-      this.showToast(nextStatus === 'archived' ? '任务已归档' : '任务已取消归档', 'info');
       await Promise.all([
         this.loadTaskDetail(task.id, { silent: true, keepViewerIfSame: true }),
         this.loadTasks(),
       ]);
+
+      this.toast.show(nextStatus === 'archived' ? '任务已归档' : '已取消归档', {
+        tone: 'info',
+        duration: 6000,
+        actionLabel: '撤销',
+        countdown: true,
+        doneMessage: '已恢复原状态',
+        onAction: async () => {
+          await updateTaskStatus(task.id, prevStatus);
+          if (this.state.activeTaskId === task.id) {
+            await this.loadTaskDetail(task.id, { silent: true, keepViewerIfSame: true });
+          }
+          await this.loadTasks();
+        },
+      });
     } catch (err) {
       this.showToast(err.message || '操作失败', 'error');
     }
   }
 
-  confirmDeleteTask() {
-    const task = this.state.detail?.task;
-    if (!task) return;
-    this.openConfirmModal({
-      title: '删除验收任务',
-      message: `确定删除任务「${task.taskName}」及其全部附件和反馈截图吗？此操作不可撤销。`,
-      confirmLabel: '确认删除',
+  /**
+   * Tip 009 & 026: Irreversible high-impact Delete Task uses a native <dialog> showModal() naming the action.
+   */
+  confirmDeleteTask(task) {
+    openConfirmDialog({
+      title: '永久删除验收任务',
+      description: `将永久删除「${task.taskName}」及其全部产物、参考附件与批注截图，此操作不可恢复。`,
+      confirmLabel: '永久删除任务',
+      cancelLabel: '取消',
       danger: true,
       onConfirm: async () => {
         await deleteTask(task.id);
-        this.showToast('任务已删除', 'info');
+        this.showToast('已永久删除任务', 'info');
         this.clearSelectedTask({ pushUrl: true });
         await this.loadTasks();
       },
     });
   }
 
-  confirmDeleteArtifact(artifactId) {
+  /**
+   * Tip 009: Irreversible single-item Delete Artifact uses an anchored Popconfirm right at the trigger.
+   */
+  confirmDeleteArtifact(anchorBtn, artifactId) {
     const art = this.state.detail?.artifacts?.find((a) => a.id === artifactId);
     if (!art) return;
-    this.openConfirmModal({
-      title: '删除交付物 / 附件',
-      message: `确定从当前任务中移除「${art.title}」吗？`,
-      confirmLabel: '删除',
+    openPopconfirm(anchorBtn, {
+      title: '移除此交付物？',
+      description: `将从当前任务中移除「${middleTruncateFilename(art.title, 28)}」，不可恢复。`,
+      confirmLabel: '确认移除',
+      cancelLabel: '取消',
       danger: true,
       onConfirm: async () => {
         await deleteArtifact(artifactId);
-        this.showToast(`已删除「${art.title}」`, 'info');
+        this.showToast(`已移除「${middleTruncateFilename(art.title, 24)}」`, 'info');
         if (this.state.activeTaskId) {
           await Promise.all([
             this.loadTaskDetail(this.state.activeTaskId, { silent: true, keepViewerIfSame: true }),
@@ -1656,7 +2067,7 @@ class MomusApp {
     });
   }
 
-  // MARK: - Right Panel: Feedback & Round History
+  // MARK: - Right Panel: Editorial Feedback Timeline
 
   renderFeedbackPanel() {
     const detail = this.state.detail;
@@ -1666,13 +2077,14 @@ class MomusApp {
     const artifactMap = new Map(artifacts.map((a) => [a.id, a]));
 
     this.els.feedbackCountBadge.textContent = String(list.length);
-    this.els.feedbackDrawerCount.textContent = String(list.length);
+    this.els.feedbackToggleCount.textContent = String(list.length);
 
     if (list.length === 0) {
       this.els.feedbackList.innerHTML = `
-        <div class="empty-state-box">
-          <div class="empty-state-title">尚无验收反馈记录</div>
-          <div class="empty-state-desc">点击中间视图中的「截图并批注」，或点击右上角「+ 文字反馈」提交修改意见，Momus 将自动送达等待中的 Agent 或回传至原会话。</div>
+        <div class="empty-state is-compact">
+          ${renderFeedbackEmptyIcon()}
+          <div class="empty-title">尚无验收反馈</div>
+          <div class="empty-desc">在画面上方点击「截图并批注」，或点击右上角「文字反馈」记录意见；等待中的 momus wait 会实时收到反馈。</div>
         </div>
       `;
       return;
@@ -1681,7 +2093,7 @@ class MomusApp {
     this.els.feedbackList.innerHTML = list
       .map((fb) => {
         const dec = DECISION_META[fb.decision] || { label: fb.decision, tone: 'comment' };
-        const del = DELIVERY_META[fb.deliveryState] || { label: fb.deliveryState, tone: 'neutral' };
+        const del = DELIVERY_META[fb.deliveryState] || { label: fb.deliveryState || '已记录', tone: 'neutral' };
         const targetArt = fb.artifactId ? artifactMap.get(fb.artifactId) : null;
         const anns = Array.isArray(fb.annotations) ? fb.annotations : [];
         const attachedArts = (fb.attachedArtifactIds || [])
@@ -1692,28 +2104,30 @@ class MomusApp {
           <article class="feedback-card">
             <div class="feedback-card-head">
               <div class="feedback-card-head-left">
-                <span class="status-pill tone-${dec.tone}">${dec.label}</span>
-                <span class="round-pill">第 ${fb.round} 轮</span>
+                <span class="decision-pill tone-${dec.tone}">${escapeHtml(dec.label)}</span>
+                <span class="round-tag tabular">第 ${fb.round} 轮</span>
               </div>
-              <span class="feedback-time" title="${escapeHtml(formatFullTime(fb.createdAt))}">${formatRelativeTime(
+              <span class="feedback-time tabular" data-tip="${escapeHtml(formatFullTime(fb.createdAt))}">${formatRelativeTime(
                 fb.createdAt
               )}</span>
             </div>
 
             ${
               targetArt || fb.contextNote
-                ? `<div class="feedback-target-row">
+                ? `<div class="feedback-context-line">
                     ${
                       targetArt
-                        ? `<button type="button" class="feedback-target-btn" data-jump-artifact="${escapeHtml(
+                        ? `<button type="button" class="feedback-target-link" data-jump-artifact="${escapeHtml(
                             targetArt.id
-                          )}" title="点击切换到此交付物">对象：${escapeHtml(targetArt.title)}</button>`
+                          )}" data-tip="切换到此交付物">${escapeHtml(
+                            middleTruncateFilename(targetArt.title, 26)
+                          )}</button>`
                         : ''
                     }
                     ${
                       fb.contextNote
-                        ? `<span class="meta-chip" title="${escapeHtml(fb.contextNote)}">${escapeHtml(
-                            fb.contextNote
+                        ? `<span data-tip-overflow="${escapeHtml(fb.contextNote)}">${escapeHtml(
+                            middleTruncate(fb.contextNote, 28, 10)
                           )}</span>`
                         : ''
                     }
@@ -1725,9 +2139,9 @@ class MomusApp {
               fb.annotatedImagePath
                 ? `<div class="feedback-thumb-wrap" data-lightbox-feedback="${escapeHtml(
                     fb.id
-                  )}" title="点击查看大图与原图对比">
+                  )}" role="button" tabindex="0" aria-label="查看大图与原图对比">
                     <img class="feedback-thumb" src="${feedbackImageUrl(fb.id)}" alt="带标记截图" loading="lazy" />
-                    <span class="feedback-thumb-badge">查看大图${anns.length ? ` · ${anns.length} 处标注` : ''}</span>
+                    <span class="feedback-thumb-badge">查看原图${anns.length ? ` · ${anns.length} 处标注` : ''}</span>
                   </div>`
                 : ''
             }
@@ -1745,7 +2159,7 @@ class MomusApp {
                           <span class="feedback-ann-dot" style="background:${escapeHtml(
                             a.color || '#ef4444'
                           )}">${tag}</span>
-                          <span>${escapeHtml(note)}</span>
+                          <span class="feedback-ann-text">${escapeHtml(note)}</span>
                         </div>`;
                       })
                       .join('')}
@@ -1755,13 +2169,16 @@ class MomusApp {
 
             ${
               attachedArts.length > 0
-                ? `<div class="feedback-target-row">
+                ? `<div class="feedback-uploads-list">
                     ${attachedArts
                       .map(
                         (ua) =>
-                          `<button type="button" class="feedback-target-btn" data-jump-artifact="${escapeHtml(
+                          `<button type="button" class="feedback-upload-chip" data-jump-artifact="${escapeHtml(
                             ua.id
-                          )}"><span class="source-pill source-user">我上传</span> ${escapeHtml(ua.title)}</button>`
+                          )}">
+                            <span class="source-tag-user">我上传</span>
+                            <span>${escapeHtml(middleTruncateFilename(ua.title, 22))}</span>
+                          </button>`
                       )
                       .join('')}
                   </div>`
@@ -1769,24 +2186,15 @@ class MomusApp {
             }
 
             <div class="feedback-delivery-row">
-              <span
-                class="delivery-pill tone-${del.tone}"
-                title="${escapeHtml(fb.deliveryDetail || del.label)}"
-              >${del.label}</span>
-              <div class="feedback-card-actions">
-                <button
-                  type="button"
-                  class="btn btn-xs btn-subtle"
-                  data-dispatch-feedback="${escapeHtml(fb.id)}"
-                  title="触发 Momus 将此条反馈重新派发至原 Agent 会话"
-                >重新回传</button>
-                <button
-                  type="button"
-                  class="btn btn-xs btn-ghost"
-                  data-copy-feedback="${escapeHtml(fb.id)}"
-                  title="复制带本地图片与附件路径的结构化反馈提示词"
-                >复制反馈给 Agent</button>
-              </div>
+              <span class="delivery-status tone-${del.tone}" data-tip="${escapeHtml(
+                fb.deliveryDetail || del.label
+              )}">${escapeHtml(del.label)}</span>
+              <button
+                type="button"
+                class="btn btn-xs btn-ghost"
+                data-copy-feedback="${escapeHtml(fb.id)}"
+                data-tip="复制带本地截图与附件路径的结构化反馈"
+              >${ICONS.copy}<span>复制给 Agent</span></button>
             </div>
           </article>
         `;
@@ -1794,31 +2202,7 @@ class MomusApp {
       .join('');
   }
 
-  async handleRedispatch(btn, feedbackId) {
-    const orig = btn.textContent;
-    btn.disabled = true;
-    btn.textContent = '回传中…';
-    try {
-      const resp = await dispatchFeedback(feedbackId);
-      const st = resp.feedback?.deliveryState;
-      const detail = resp.feedback?.deliveryDetail;
-      if (st === 'dispatch_failed') {
-        this.showToast(`回传失败：${detail || '请检查本机 Agent CLI 是否可用'}`, 'error');
-      } else {
-        this.showToast('已触发回传至原 Agent 会话', 'success');
-      }
-      if (this.state.activeTaskId) {
-        await this.loadTaskDetail(this.state.activeTaskId, { silent: true, keepViewerIfSame: true });
-      }
-    } catch (err) {
-      this.showToast(err.message || '重新回传失败', 'error');
-    } finally {
-      btn.disabled = false;
-      btn.textContent = orig;
-    }
-  }
-
-  // MARK: - Lightbox & Modals
+  // MARK: - Lightbox & Native <dialog> Text Feedback Form
 
   openLightbox(feedback) {
     const hasRaw = Boolean(feedback.rawImagePath);
@@ -1827,30 +2211,32 @@ class MomusApp {
     const mount = this.els.lightboxMount;
     mount.classList.remove('hidden');
     mount.innerHTML = `
-      <div class="modal-backdrop" data-el="lb-backdrop" role="dialog" aria-modal="true" aria-label="验收截图原图预览">
+      <div class="lightbox-backdrop" data-el="lb-backdrop" role="dialog" aria-modal="true" aria-label="反馈截图原图预览">
         <div class="lightbox-shell">
-          <div class="modal-header">
+          <div class="lightbox-header">
             <div class="toolbar-group">
-              <h3 class="modal-title">第 ${feedback.round} 轮反馈截图</h3>
+              <span class="lightbox-title tabular">第 ${feedback.round} 轮反馈截图</span>
               ${
                 feedback.contextNote
-                  ? `<span class="meta-chip">${escapeHtml(feedback.contextNote)}</span>`
+                  ? `<span class="meta-chip subtle">${escapeHtml(feedback.contextNote)}</span>`
                   : ''
               }
             </div>
             <div class="toolbar-group">
               ${
                 hasRaw
-                  ? `<div class="segmented">
-                      <button type="button" class="seg-btn active" data-lb-mode="annotated">标注图</button>
-                      <button type="button" class="seg-btn" data-lb-mode="raw">原始图</button>
+                  ? `<div class="segmented" data-el="lb-seg">
+                      <button type="button" class="seg-btn is-active" data-lb-mode="annotated" data-label="标注图">标注图</button>
+                      <button type="button" class="seg-btn" data-lb-mode="raw" data-label="原始图">原始图</button>
                     </div>`
                   : ''
               }
-              <a class="btn btn-xs btn-subtle" data-el="lb-download" href="${feedbackImageUrl(
+              <a class="btn btn-sm btn-secondary" data-el="lb-download" href="${feedbackImageUrl(
                 feedback.id
               )}" download="momus-${escapeHtml(feedback.id)}.png">下载截图</a>
-              <button type="button" class="btn btn-xs btn-ghost" data-el="lb-close">关闭 (Esc)</button>
+              <button type="button" class="close-disc close-disc-sm" data-el="lb-close" data-tip="关闭 (Esc)" aria-label="关闭">
+                ${ICONS.close}
+              </button>
             </div>
           </div>
           <div class="lightbox-stage">
@@ -1871,8 +2257,10 @@ class MomusApp {
     window.addEventListener('keydown', onEsc);
 
     const backdrop = mount.querySelector('[data-el="lb-backdrop"]');
+    const seg = mount.querySelector('[data-el="lb-seg"]');
     const img = mount.querySelector('[data-el="lb-img"]');
     const dl = mount.querySelector('[data-el="lb-download"]');
+    if (seg) requestAnimationFrame(() => syncSegmentedIndicator(seg, '.is-active'));
 
     backdrop.addEventListener('click', (evt) => {
       if (evt.target === backdrop || evt.target.closest('[data-el="lb-close"]')) {
@@ -1883,8 +2271,9 @@ class MomusApp {
       if (modeBtn) {
         showingRaw = modeBtn.dataset.lbMode === 'raw';
         backdrop.querySelectorAll('[data-lb-mode]').forEach((b) => {
-          b.classList.toggle('active', b === modeBtn);
+          b.classList.toggle('is-active', b === modeBtn);
         });
+        if (seg) syncSegmentedIndicator(seg, '.is-active');
         const nextUrl = feedbackImageUrl(feedback.id, { raw: showingRaw });
         img.src = nextUrl;
         dl.href = nextUrl;
@@ -1892,214 +2281,166 @@ class MomusApp {
     });
   }
 
-  openTextFeedbackModal() {
+  openTextFeedbackDialog() {
     const detail = this.state.detail;
     if (!detail) return;
     const task = detail.task;
     const userUploads = (detail.artifacts || []).filter((a) => a.source === 'user');
     const selectedArt = (detail.artifacts || []).find((a) => a.id === this.state.selectedArtifactId);
 
-    const mount = this.els.modalMount;
-    mount.classList.remove('hidden');
-    mount.innerHTML = `
-      <div class="modal-backdrop" data-el="m-backdrop" role="dialog" aria-modal="true" aria-label="提交文字反馈">
-        <form class="modal-card" data-el="m-form">
-          <div class="modal-header">
-            <h3 class="modal-title">提交文字反馈</h3>
-            <button type="button" class="icon-btn icon-btn-xs" data-el="m-close">×</button>
+    const dialog = document.createElement('dialog');
+    dialog.className = 'vdt-dialog';
+    dialog.innerHTML = `
+      <form data-el="fb-form" novalidate>
+        <div class="vdt-dialog-head">
+          <h3 class="vdt-dialog-title">提交文字反馈</h3>
+          <button type="button" class="close-disc close-disc-sm" data-dlg-close aria-label="关闭">
+            ${ICONS.close}
+          </button>
+        </div>
+        <div class="vdt-dialog-body">
+          <div class="form-section">
+            <label class="form-label" for="dlg-fb-decision">验收结论</label>
+            <select id="dlg-fb-decision" class="select-compact" data-el="fb-decision" style="height:34px;width:100%;">
+              <option value="changes_requested" selected>需要修改（将任务标记为「需修改」）</option>
+              <option value="comment">仅评论（不改变任务状态）</option>
+              <option value="approved">验收通过（将任务标记为「已通过」）</option>
+            </select>
           </div>
-          <div class="modal-body">
-            <div class="form-section">
-              <label class="form-label">结论</label>
-              <select class="filter-select" data-el="m-decision">
-                <option value="changes_requested" selected>需修改并回传 Agent</option>
-                <option value="comment">仅评论</option>
-                <option value="approved">验收通过</option>
-              </select>
-            </div>
-            <div class="form-section">
-              <label class="form-label">反馈意见</label>
-              <textarea class="studio-textarea" data-el="m-comment" rows="5" placeholder="输入具体修改意见或补充说明…" required></textarea>
-            </div>
-            ${
-              userUploads.length > 0
-                ? `<div class="form-section">
-                    <label class="form-label">引用「我上传」参考附件</label>
-                    <div class="upload-ref-list">
-                      ${userUploads
-                        .map(
-                          (u) => `<label class="upload-ref-item">
-                            <input type="checkbox" name="attached" value="${escapeHtml(u.id)}" />
+          <div class="form-section">
+            <label class="form-label" for="dlg-fb-comment">反馈意见 <span class="required-mark">*</span></label>
+            <textarea
+              id="dlg-fb-comment"
+              class="studio-textarea"
+              data-el="fb-comment"
+              rows="5"
+              placeholder="具体描述需要修改的细节或补充意见（支持 ⌘+Enter 提交）…"
+            ></textarea>
+            <div class="field-hint-line" data-el="fb-hint"></div>
+          </div>
+          ${
+            userUploads.length > 0
+              ? `<div class="form-section">
+                  <label class="form-label">附带「我上传」参考附件</label>
+                  <div class="upload-ref-list">
+                    ${userUploads
+                      .map(
+                        (u) => `<label class="upload-ref-item">
+                          <input type="checkbox" name="attached" value="${escapeHtml(u.id)}" />
+                          <span class="upload-ref-copy">
                             <span class="upload-ref-title">${escapeHtml(u.title)}</span>
-                          </label>`
-                        )
-                        .join('')}
-                    </div>
-                  </div>`
-                : ''
-            }
-            <label class="toggle-row">
-              <input type="checkbox" data-el="m-dispatch" checked />
-              <span class="toggle-track"></span>
-              <span class="toggle-copy">
-                <span class="toggle-title">自动回传至原 Agent 会话</span>
-                <span class="toggle-sub">${escapeHtml(task.agentName)} · <span class="mono">${escapeHtml(
-                  shortenSessionId(task.sessionId)
-                )}</span></span>
-              </span>
-            </label>
-          </div>
-          <div class="modal-footer">
-            <button type="button" class="btn btn-ghost" data-el="m-close">取消</button>
-            <button type="submit" class="btn btn-primary" data-el="m-submit">提交反馈</button>
-          </div>
-        </form>
-      </div>
+                            <span class="upload-ref-meta">
+                              <span class="source-tag-user">我上传</span>
+                              <span class="tabular">第 ${u.round} 轮</span>
+                            </span>
+                          </span>
+                        </label>`
+                      )
+                      .join('')}
+                  </div>
+                </div>`
+              : ''
+          }
+        </div>
+        <div class="vdt-dialog-foot">
+          <button type="button" class="btn btn-secondary" data-dlg-close>取消</button>
+          <button type="submit" class="btn btn-primary" data-el="fb-submit">提交反馈</button>
+        </div>
+      </form>
     `;
+    document.body.appendChild(dialog);
 
-    const close = () => {
-      window.removeEventListener('keydown', onEsc);
-      mount.innerHTML = '';
-      mount.classList.add('hidden');
+    const form = dialog.querySelector('[data-el="fb-form"]');
+    const commentInput = dialog.querySelector('[data-el="fb-comment"]');
+    const hintEl = dialog.querySelector('[data-el="fb-hint"]');
+    const submitBtn = dialog.querySelector('[data-el="fb-submit"]');
+
+    const finish = () => {
+      dialog.classList.remove('is-open');
+      setTimeout(() => {
+        if (dialog.open) dialog.close();
+        dialog.remove();
+      }, 150);
     };
-    const onEsc = (evt) => {
-      if (evt.key === 'Escape') close();
-    };
-    window.addEventListener('keydown', onEsc);
 
-    const backdrop = mount.querySelector('[data-el="m-backdrop"]');
-    const form = mount.querySelector('[data-el="m-form"]');
-    const commentInput = mount.querySelector('[data-el="m-comment"]');
-    const submitBtn = mount.querySelector('[data-el="m-submit"]');
+    dialog.addEventListener('click', (evt) => {
+      if (evt.target === dialog || evt.target.closest('[data-dlg-close]')) {
+        finish();
+      }
+    });
+    dialog.addEventListener('cancel', (evt) => {
+      evt.preventDefault();
+      finish();
+    });
 
-    backdrop.addEventListener('click', (evt) => {
-      if (evt.target === backdrop || evt.target.closest('[data-el="m-close"]')) {
-        close();
+    commentInput.addEventListener('input', () => {
+      if (hintEl.classList.contains('is-error')) {
+        hintEl.textContent = '';
+        hintEl.classList.remove('is-error');
+      }
+    });
+
+    commentInput.addEventListener('keydown', (evt) => {
+      if ((evt.metaKey || evt.ctrlKey) && evt.key === 'Enter') {
+        evt.preventDefault();
+        form.requestSubmit();
       }
     });
 
     form.addEventListener('submit', async (evt) => {
       evt.preventDefault();
       const comment = commentInput.value.trim();
-      if (!comment) return;
-      const decision = mount.querySelector('[data-el="m-decision"]').value;
-      const dispatchToAgent = mount.querySelector('[data-el="m-dispatch"]').checked;
-      const attachedArtifactIds = Array.from(form.querySelectorAll('input[name="attached"]:checked')).map(
-        (el) => el.value
-      );
-
-      submitBtn.disabled = true;
-      submitBtn.textContent = '提交中…';
-      try {
-        await createFeedback(task.id, {
-          round: task.currentRound,
-          artifactId: selectedArt?.id || null,
-          decision,
-          comment,
-          attachedArtifactIds,
-          dispatchToAgent,
-        });
-        this.showToast('文字反馈已提交', 'success');
-        close();
-        await Promise.all([
-          this.loadTaskDetail(task.id, { silent: true, keepViewerIfSame: true }),
-          this.loadTasks(),
-        ]);
-      } catch (err) {
-        this.showToast(err.message || '提交失败', 'error');
-        submitBtn.disabled = false;
-        submitBtn.textContent = '提交反馈';
-      }
-    });
-
-    setTimeout(() => commentInput.focus(), 10);
-  }
-
-  openConfirmModal({ title, message, confirmLabel = '确定', danger = false, onConfirm }) {
-    const mount = this.els.modalMount;
-    mount.classList.remove('hidden');
-    mount.innerHTML = `
-      <div class="modal-backdrop" data-el="c-backdrop" role="dialog" aria-modal="true">
-        <div class="modal-card">
-          <div class="modal-header">
-            <h3 class="modal-title">${escapeHtml(title)}</h3>
-            <button type="button" class="icon-btn icon-btn-xs" data-el="c-close">×</button>
-          </div>
-          <div class="modal-body">
-            <div>${escapeHtml(message)}</div>
-          </div>
-          <div class="modal-footer">
-            <button type="button" class="btn btn-ghost" data-el="c-close">取消</button>
-            <button type="button" class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-el="c-confirm">${escapeHtml(
-              confirmLabel
-            )}</button>
-          </div>
-        </div>
-      </div>
-    `;
-
-    const close = () => {
-      window.removeEventListener('keydown', onEsc);
-      mount.innerHTML = '';
-      mount.classList.add('hidden');
-    };
-    const onEsc = (evt) => {
-      if (evt.key === 'Escape') close();
-    };
-    window.addEventListener('keydown', onEsc);
-
-    const backdrop = mount.querySelector('[data-el="c-backdrop"]');
-    const confirmBtn = mount.querySelector('[data-el="c-confirm"]');
-
-    backdrop.addEventListener('click', async (evt) => {
-      if (evt.target === backdrop || evt.target.closest('[data-el="c-close"]')) {
-        close();
+      if (!comment) {
+        hintEl.textContent = '请填写反馈意见后再提交';
+        hintEl.classList.add('is-error');
+        commentInput.focus();
         return;
       }
-      if (evt.target === confirmBtn) {
-        confirmBtn.disabled = true;
+
+      const decision = dialog.querySelector('[data-el="fb-decision"]').value;
+      const attachedArtifactIds = Array.from(
+        form.querySelectorAll('input[name="attached"]:checked')
+      ).map((el) => el.value);
+
+      await withLockedButton(submitBtn, async () => {
         try {
-          await onConfirm();
-          close();
+          const result = await createFeedback(task.id, {
+            round: task.currentRound,
+            artifactId: selectedArt?.id || null,
+            decision,
+            comment,
+            attachedArtifactIds,
+          });
+          const deliveredWait = result?.feedback?.deliveryState === 'delivered_wait';
+          this.showToast(
+            deliveredWait ? '反馈已提交并实时送达等待中的 Agent' : '文字反馈已提交',
+            'success'
+          );
+          finish();
+          await Promise.all([
+            this.loadTaskDetail(task.id, { silent: true, keepViewerIfSame: true }),
+            this.loadTasks(),
+          ]);
         } catch (err) {
-          this.showToast(err.message || '操作失败', 'error');
-          confirmBtn.disabled = false;
+          this.showToast(err.message || '提交失败', 'error');
         }
-      }
+      });
+    });
+
+    dialog.showModal();
+    requestAnimationFrame(() => {
+      dialog.classList.add('is-open');
+      commentInput.focus();
     });
   }
 
-  // MARK: - Helpers
-
-  async handleCopyChip(el, text, toastMsg) {
-    const ok = await copyToClipboard(text);
-    if (ok) {
-      el.classList.add('copied');
-      const prev = el.textContent;
-      el.textContent = '✓ 已复制';
-      setTimeout(() => {
-        el.classList.remove('copied');
-        el.textContent = prev;
-      }, 1200);
-      if (toastMsg) this.showToast(toastMsg, 'success');
-    } else {
-      this.showToast('无法访问剪贴板', 'error');
-    }
-  }
+  // MARK: - Unified Toast Helper
 
   showToast(message, tone = 'info') {
-    const el = document.createElement('div');
-    el.className = `toast tone-${tone}`;
-    el.textContent = message;
-    this.els.toastContainer.appendChild(el);
-    setTimeout(() => {
-      el.style.opacity = '0';
-      el.style.transform = 'translateY(6px)';
-      el.style.transition = 'opacity 180ms ease, transform 180ms ease';
-      setTimeout(() => el.remove(), 200);
-    }, 3200);
+    this.toast.show(message, { tone });
   }
 }
 
-// Boot Momus Web Studio
-window.__momusApp = new MomusApp();
+window.addEventListener('DOMContentLoaded', () => {
+  window.__momusApp = new MomusApp();
+});

@@ -1,0 +1,20 @@
+{
+  "name": "Momus · 智能体交付交互验收工作台",
+  "short_name": "Momus",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f1117",
+  "theme_color": "#191a1e",
+  "icons": [
+    {
+      "src": "/momus-ui/icons/momus-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/momus-ui/icons/momus-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

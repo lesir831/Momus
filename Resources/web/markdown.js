@@ -478,7 +478,7 @@ export async function captureElementToPngDataUrl(
       } catch {
         // ignore
       }
-      return '#0f1117';
+      return document.documentElement?.dataset?.theme === 'dark' ? '#0c0c0d' : '#ffffff';
     })();
 
   // Ensure XHTML serialization compatibility

@@ -626,8 +626,7 @@ final class CLIRunner {
             dataDirectory: invocation.dataDirectory,
             webDirectory: webDir,
             captureBinaryURL: captureBin,
-            authToken: opts.authToken,
-            autoDispatchFeedback: opts.autoDispatchFeedback
+            authToken: opts.authToken
         )
         let server = MomusHTTPServer(options: serverOptions, store: store)
         try server.runUntilSignal()

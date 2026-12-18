@@ -8,6 +8,10 @@
 	<string>Momus</string>
 	<key>CFBundleExecutable</key>
 	<string>MomusDaemon</string>
+	<key>CFBundleIconFile</key>
+	<string>Momus</string>
+	<key>CFBundleIconName</key>
+	<string>Momus</string>
 	<key>CFBundleIdentifier</key>
 	<string>net.lesir.momus</string>
 	<key>CFBundleInfoDictionaryVersion</key>

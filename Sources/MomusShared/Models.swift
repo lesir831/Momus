@@ -380,7 +380,6 @@ public struct CreateFeedbackRequest: Codable, Sendable {
     public var rawImageBase64: String?
     public var attachedArtifactIds: [String]?
     public var contextNote: String?
-    public var dispatchToAgent: Bool?
 
     public init(
         round: Int? = nil,
@@ -391,8 +390,7 @@ public struct CreateFeedbackRequest: Codable, Sendable {
         annotatedImageBase64: String? = nil,
         rawImageBase64: String? = nil,
         attachedArtifactIds: [String]? = nil,
-        contextNote: String? = nil,
-        dispatchToAgent: Bool? = true
+        contextNote: String? = nil
     ) {
         self.round = round
         self.artifactId = artifactId
@@ -403,7 +401,6 @@ public struct CreateFeedbackRequest: Codable, Sendable {
         self.rawImageBase64 = rawImageBase64
         self.attachedArtifactIds = attachedArtifactIds
         self.contextNote = contextNote
-        self.dispatchToAgent = dispatchToAgent
     }
 }
 
@@ -637,8 +634,6 @@ public struct MomusConfig: Codable, Sendable {
     public var host: String
     public var port: UInt16
     public var authToken: String?
-    public var autoDispatchFeedback: Bool
-    public var customDispatchCommand: String?
     public var captureIdleTimeoutSeconds: Double
     public var webPreviewIdleTimeoutSeconds: Double
 
@@ -646,16 +641,12 @@ public struct MomusConfig: Codable, Sendable {
         host: String = MomusConstants.defaultHost,
         port: UInt16 = MomusConstants.defaultPort,
         authToken: String? = nil,
-        autoDispatchFeedback: Bool = true,
-        customDispatchCommand: String? = nil,
         captureIdleTimeoutSeconds: Double = MomusConstants.captureIdleTimeoutSeconds,
         webPreviewIdleTimeoutSeconds: Double = MomusConstants.webPreviewIdleTimeoutSeconds
     ) {
         self.host = host
         self.port = port
         self.authToken = authToken
-        self.autoDispatchFeedback = autoDispatchFeedback
-        self.customDispatchCommand = customDispatchCommand
         self.captureIdleTimeoutSeconds = captureIdleTimeoutSeconds
         self.webPreviewIdleTimeoutSeconds = webPreviewIdleTimeoutSeconds
     }

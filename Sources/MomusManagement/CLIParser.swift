@@ -154,7 +154,6 @@ public struct ServeCommandOptions: Sendable, Equatable {
     public var webDirectory: String?
     public var captureBinaryPath: String?
     public var authToken: String?
-    public var autoDispatchFeedback: Bool
 }
 
 public enum ServiceSubcommand: String, Sendable, Equatable {
@@ -804,7 +803,7 @@ public enum CLIArgumentParser {
             agentName: canonicalAgent,
             environment: environment
         ) else {
-            throw CLIError.usage("未能自动识别当前智能体的 Session ID（已检查 MOMUS_SESSION_ID 及常见智能体会话环境变量）。为确保验收反馈能反向关联并回传至当前会话，请显式传入 `--session-id <会话ID>`（或设置 `MOMUS_SESSION_ID`）。")
+            throw CLIError.usage("未能自动识别当前智能体的 Session ID（已检查 MOMUS_SESSION_ID 及常见智能体会话环境变量）。为确保验收任务能关联到当前会话，请显式传入 `--session-id <会话ID>`（或设置 `MOMUS_SESSION_ID`）。")
         }
 
         // 4. Project Name + Path
@@ -1022,7 +1021,6 @@ public enum CLIArgumentParser {
         var webDir: String?
         var captureBin: String?
         var authToken: String?
-        var autoDispatch = true
 
         var i = 0
         while i < args.count {
@@ -1045,10 +1043,6 @@ public enum CLIArgumentParser {
                 captureBin = resolvePath(try consumeNonEmptyValue(opt, args: args, index: &i), currentDirectory: currentDirectory)
             case "--auth-token":
                 authToken = try consumeNonEmptyValue(opt, args: args, index: &i)
-            case "--no-auto-dispatch":
-                try rejectInlineValue(opt)
-                autoDispatch = false
-                i += 1
             default:
                 throw CLIError.usage("`momus serve` 不支持选项「\(opt.name)」。")
             }
@@ -1060,8 +1054,7 @@ public enum CLIArgumentParser {
                 port: port,
                 webDirectory: webDir,
                 captureBinaryPath: captureBin,
-                authToken: authToken,
-                autoDispatchFeedback: autoDispatch
+                authToken: authToken
             )
         )
     }

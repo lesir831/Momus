@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Momus — Apple Icon Composer 标准图标验收 (V2)</title>
+  <link rel="icon" type="image/png" href="composer-renders/macOS-Default.png" />
+  <style>
+    :root {
+      --bg: #0c0c0f;
+      --surface: #15151a;
+      --surface-2: #1c1c24;
+      --border: rgba(255, 255, 255, 0.10);
+      --border-strong: rgba(255, 255, 255, 0.20);
+      --text: #f4f4f7;
+      --muted: #9395a6;
+      --accent: #38a8ff;
+      --coral: #ff5226;
+      --stage-bg: #101116;
+    }
+
+    body[data-stage="light"] {
+      --stage-bg: #ebedf2;
+    }
+    body[data-stage="wallpaper"] {
+      --stage-bg: linear-gradient(135deg, #1b3268 0%, #3d488f 42%, #8e5696 74%, #dc8f78 100%);
+    }
+    body[data-stage="sand"] {
+      --stage-bg: linear-gradient(135deg, #ede5d8 0%, #dcd0be 100%);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 40px 28px 136px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container { max-width: 1400px; margin: 0 auto; }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 20px;
+      padding-bottom: 24px;
+      margin-bottom: 32px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .eyebrow {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 12px;
+      letter-spacing: 0.12em;
+      color: var(--accent);
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+
+    h1 {
+      font-size: clamp(24px, 3vw, 36px);
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      margin-top: 8px;
+      color: var(--muted);
+      font-size: 14.5px;
+      line-height: 1.6;
+      max-width: 780px;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .btn {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      text-decoration: none;
+      transition: all 0.2s ease;
+    }
+
+    .btn:hover { border-color: var(--border-strong); background: var(--surface-2); }
+    .btn.active { background: var(--text); color: #0c0c0f; border-color: var(--text); }
+
+    .hero {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      gap: 20px;
+      margin-bottom: 36px;
+    }
+
+    .hero-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .hero-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .pill {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 11px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(56, 168, 255, 0.14);
+      color: #82c8ff;
+      border: 1px solid rgba(56, 168, 255, 0.28);
+    }
+
+    .pill.coral {
+      background: rgba(255, 82, 38, 0.14);
+      color: #ff9c82;
+      border-color: rgba(255, 82, 38, 0.28);
+    }
+
+    .stage {
+      background: var(--stage-bg);
+      border-radius: 18px;
+      min-height: 280px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      border: 1px solid var(--border);
+      transition: background 0.3s ease;
+    }
+
+    .stage img {
+      width: 220px;
+      height: 220px;
+      object-fit: contain;
+      filter: drop-shadow(0 18px 34px rgba(0, 0, 0, 0.34));
+    }
+
+    .stage.ref-crop img {
+      width: 220px;
+      height: 220px;
+      border-radius: 49px;
+      object-fit: cover;
+    }
+
+    .section-title {
+      font-size: 18px;
+      font-weight: 600;
+      margin: 34px 0 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .section-title span.hint {
+      font-size: 12.5px;
+      font-weight: 400;
+      color: var(--muted);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 18px;
+    }
+
+    .tile {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transition: transform 0.25s ease, border-color 0.2s ease;
+    }
+
+    .tile:hover {
+      transform: translateY(-4px);
+      border-color: var(--border-strong);
+    }
+
+    .tile-stage {
+      background: var(--stage-bg);
+      border-radius: 14px;
+      aspect-ratio: 1 / 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      border: 1px solid var(--border);
+    }
+
+    .tile-stage.force-light {
+      background: linear-gradient(135deg, #e7edf7 0%, #d4dfee 100%);
+    }
+
+    .tile-stage img {
+      width: 86%;
+      height: 86%;
+      object-fit: contain;
+      filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.28));
+    }
+
+    .tile h3 { font-size: 14.5px; font-weight: 600; }
+    .tile p { font-size: 12px; color: var(--muted); line-height: 1.45; }
+
+    .scales-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 24px;
+      padding: 24px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+    }
+
+    .scale-sample {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .scale-sample span {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .checklist {
+      margin-top: 24px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 20px 24px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+    }
+
+    .check-item h4 { font-size: 14px; margin-bottom: 6px; }
+    .check-item p { font-size: 12.5px; color: var(--muted); line-height: 1.55; }
+    code {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 12px;
+      background: rgba(255, 255, 255, 0.08);
+      padding: 2px 6px;
+      border-radius: 5px;
+      color: #d6e6ff;
+    }
+
+    .dock-wrap {
+      position: fixed;
+      left: 50%;
+      bottom: 20px;
+      transform: translateX(-50%);
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .dock-label {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .dock {
+      display: flex;
+      align-items: flex-end;
+      gap: 14px;
+      padding: 10px 18px;
+      border-radius: 22px;
+      background: rgba(28, 29, 36, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(24px) saturate(160%);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.42);
+    }
+
+    .dock-item {
+      width: 54px;
+      height: 54px;
+      cursor: pointer;
+      transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .dock-item:hover { transform: translateY(-10px) scale(1.28); }
+    .dock-item img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  </style>
+</head>
+<body data-stage="dark">
+  <div class="container">
+    <header>
+      <div>
+        <div class="eyebrow">APPLE ICON COMPOSER · LIQUID GLASS · V2 PICKED</div>
+        <h1>Momus.icon 标准图标与全平台适配验收</h1>
+        <p class="subtitle">
+          基于你选定的 <strong>V2 · 圈点视窗（Viewport Markup）</strong>，使用纯矢量 8 层 SVG + Apple Icon Composer <code>Resources/Momus.icon</code> 构建，并通过 Xcode <code>actool</code> / <code>ictool</code> 编译产出 <code>Assets.car</code>（macOS 26+ Liquid Glass）、<code>Momus.icns</code>（macOS 14–15）及 Web UI 全套图标。
+        </p>
+      </div>
+      <div class="toolbar">
+        <a class="btn" href="index.html">← 返回 5 版初稿对比</a>
+        <button class="btn active" onclick="setStage('dark', this)">深色底</button>
+        <button class="btn" onclick="setStage('light', this)">浅色底</button>
+        <button class="btn" onclick="setStage('wallpaper', this)">渐变壁纸</button>
+        <button class="btn" onclick="setStage('sand', this)">暖灰纸</button>
+      </div>
+    </header>
+
+    <section class="hero">
+      <div class="hero-card">
+        <div class="hero-top">
+          <strong>原始 Pick · V2 概念稿</strong>
+          <span class="pill coral">Concept Target</span>
+        </div>
+        <div class="stage">
+          <img src="v2-viewport-markup.png" alt="V2 Concept" style="border-radius: 16px;" />
+        </div>
+      </div>
+
+      <div class="hero-card">
+        <div class="hero-top">
+          <strong>Icon Composer · macOS Default</strong>
+          <span class="pill">Liquid Glass · Vector</span>
+        </div>
+        <div class="stage">
+          <img src="composer-renders/macOS-Default.png" alt="macOS Default" />
+        </div>
+      </div>
+
+      <div class="hero-card">
+        <div class="hero-top">
+          <strong>Icon Composer · macOS Dark</strong>
+          <span class="pill">Dark Appearance</span>
+        </div>
+        <div class="stage">
+          <img src="composer-renders/macOS-Dark.png" alt="macOS Dark" />
+        </div>
+      </div>
+    </section>
+
+    <div class="section-title">
+      <span>全外观与多平台渲染矩阵（由 Xcode ictool 实时导出）</span>
+      <span class="hint">切换右上角背景可验证 Clear / Tinted 玻璃折射与半透明层次</span>
+    </div>
+    <section class="grid" id="matrix"></section>
+
+    <div class="section-title">
+      <span>小尺寸清晰度检查（Dock / Finder / 浏览器 Favicon）</span>
+      <span class="hint">128px / 64px / 32px / 16px</span>
+    </div>
+    <section class="scales-row">
+      <div class="scale-sample"><img src="composer-renders/macOS-Default.png" width="128" height="128" alt="" /><span>128px (Finder)</span></div>
+      <div class="scale-sample"><img src="composer-renders/macOS-Default.png" width="64" height="64" alt="" /><span>64px (Dock)</span></div>
+      <div class="scale-sample"><img src="composer-renders/macOS-Default.png" width="32" height="32" alt="" /><span>32px (Sidebar)</span></div>
+      <div class="scale-sample"><img src="composer-renders/macOS-Default.png" width="16" height="16" alt="" /><span>16px (Favicon)</span></div>
+      <div class="scale-sample"><img src="composer-renders/macOS-Dark.png" width="64" height="64" alt="" /><span>64px (Dark)</span></div>
+      <div class="scale-sample"><img src="composer-renders/macOS-ClearDark.png" width="64" height="64" alt="" /><span>64px (ClearDark)</span></div>
+      <div class="scale-sample"><img src="composer-renders/macOS-TintedDark.png" width="64" height="64" alt="" /><span>64px (TintedDark)</span></div>
+    </section>
+
+    <div class="section-title">
+      <span>Lucide 兼容 24×24 线性 UI 图标（Menu Bar / 界面单色图标）</span>
+      <span class="hint">严格遵循 24×24 网格 · 仅用 path/circle · 笔画间距 ≥ 2px · 无子节点样式属性</span>
+    </div>
+    <section class="scales-row" style="justify-content: space-between; align-items: center;">
+      <div style="display:flex; gap:20px; align-items:center; flex-wrap:wrap;">
+        <div class="scale-sample">
+          <div style="background:#f6f7fa;color:#14151a;padding:18px;border-radius:14px;display:flex;gap:18px;align-items:center;">
+            <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v9a6 6 0 0 1-6 6Z" /><path d="M15 21v-3a3 3 0 0 1 3-3h3" /><circle cx="11" cy="10" r="3" /></svg>
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v9a6 6 0 0 1-6 6Z" /><path d="M15 21v-3a3 3 0 0 1 3-3h3" /><circle cx="11" cy="10" r="3" /></svg>
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v9a6 6 0 0 1-6 6Z" /><path d="M15 21v-3a3 3 0 0 1 3-3h3" /><circle cx="11" cy="10" r="3" /></svg>
+          </div>
+          <span>浅色底 · 48 / 24 / 16px</span>
+        </div>
+        <div class="scale-sample">
+          <div style="background:#101116;color:#f4f4f7;padding:18px;border-radius:14px;border:1px solid rgba(255,255,255,0.12);display:flex;gap:18px;align-items:center;">
+            <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v9a6 6 0 0 1-6 6Z" /><path d="M15 21v-3a3 3 0 0 1 3-3h3" /><circle cx="11" cy="10" r="3" /></svg>
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v9a6 6 0 0 1-6 6Z" /><path d="M15 21v-3a3 3 0 0 1 3-3h3" /><circle cx="11" cy="10" r="3" /></svg>
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v9a6 6 0 0 1-6 6Z" /><path d="M15 21v-3a3 3 0 0 1 3-3h3" /><circle cx="11" cy="10" r="3" /></svg>
+          </div>
+          <span>深色底 · 48 / 24 / 16px</span>
+        </div>
+      </div>
+      <div style="flex:1; min-width:300px;">
+        <pre style="background:#0a0b0e;border:1px solid rgba(255,255,255,0.1);border-radius:12px;padding:14px;overflow-x:auto;font-family:ui-monospace,'SF Mono',Menlo,monospace;font-size:11.5px;line-height:1.55;color:#cfe2ff;">&lt;svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"&gt;
+  &lt;path d="M15 21H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v9a6 6 0 0 1-6 6Z" /&gt;
+  &lt;path d="M15 21v-3a3 3 0 0 1 3-3h3" /&gt;
+  &lt;circle cx="11" cy="10" r="3" /&gt;
+&lt;/svg&gt;</pre>
+      </div>
+    </section>
+
+    <div class="section-title">
+      <span>工程适配清单</span>
+      <span class="hint">已直接接入 Momus 构建脚本、Info.plist 与 Web 工作台</span>
+    </div>
+    <section class="checklist">
+      <div class="check-item">
+        <h4>1. Apple Icon Composer 源文件（R2 像素质感强化）</h4>
+        <p><code>Resources/Momus.icon</code> 包含 4 组 8 层纯矢量 SVG：新增 3008 枚 12px 间距精细微像素点阵与光栅微网（<code>03-viewport-halftone.svg</code>）、重构 3.6% 管径 3D 高光开口批注环（<code>06-markup-ring.svg</code>）、遵循玻璃态折射与 watchOS 0.90 圆形构图规范，并同步提供 Lucide 24×24 单色线性图标（<code>Resources/MomusTemplate.svg</code> &amp; <code>Resources/web/icons/momus-lucide.svg</code>）。</p>
+      </div>
+      <div class="check-item">
+        <h4>2. macOS App Bundle 双版本兼容</h4>
+        <p><code>scripts/build_bundle.sh</code> 自动调用 <code>xcrun actool</code> 编译产出 <code>Assets.car</code>（macOS 26+ Liquid Glass）+ <code>Momus.icns</code>（macOS 14–15），配合 <code>Resources/Info.plist</code> 中的 <code>CFBundleIconName</code> 与 <code>CFBundleIconFile</code>。</p>
+      </div>
+      <div class="check-item">
+        <h4>3. Web 工作台与移动端适配</h4>
+        <p>在 <code>Resources/web/icons/</code> 下导出 32/64/180/192/512px 及 Dark 变体与 <code>site.webmanifest</code>，并在 <code>Resources/web/index.html</code> 替换 Favicon、Apple Touch Icon 与侧边栏品牌标。</p>
+      </div>
+    </section>
+  </div>
+
+  <div class="dock-wrap">
+    <div class="dock-label">MACOS DOCK 预览（悬停缩放：Default · Dark · ClearDark · ClearLight · TintedLight · TintedDark）</div>
+    <div class="dock">
+      <div class="dock-item" title="macOS Default"><img src="composer-renders/macOS-Default.png" alt="" /></div>
+      <div class="dock-item" title="macOS Dark"><img src="composer-renders/macOS-Dark.png" alt="" /></div>
+      <div class="dock-item" title="macOS ClearDark"><img src="composer-renders/macOS-ClearDark.png" alt="" /></div>
+      <div class="dock-item" title="macOS ClearLight"><img src="composer-renders/macOS-ClearLight.png" alt="" /></div>
+      <div class="dock-item" title="macOS TintedLight"><img src="composer-renders/macOS-TintedLight.png" alt="" /></div>
+      <div class="dock-item" title="macOS TintedDark"><img src="composer-renders/macOS-TintedDark.png" alt="" /></div>
+    </div>
+  </div>
+
+  <script>
+    const renditions = [
+      { file: 'macOS-Default.png', name: 'macOS · Default', desc: '默认光感 + 彩色批注投影 + 玻璃折射' },
+      { file: 'macOS-Dark.png', name: 'macOS · Dark', desc: '深蓝宝石视窗压暗 + 冰蓝卷角反光' },
+      { file: 'macOS-ClearLight.png', name: 'macOS · Clear Light', desc: '浅色液态玻璃单色层次', light: true },
+      { file: 'macOS-ClearDark.png', name: 'macOS · Clear Dark', desc: '深色液态玻璃高光勾边' },
+      { file: 'macOS-TintedLight.png', name: 'macOS · Tinted Light', desc: '浅色系统主题色着染', light: true },
+      { file: 'macOS-TintedDark.png', name: 'macOS · Tinted Dark', desc: '深色系统主题色着染（四阶明度）' },
+      { file: 'iOS-Default.png', name: 'iOS · Default', desc: 'iOS / iPadOS 主屏默认外观' },
+      { file: 'iOS-Dark.png', name: 'iOS · Dark', desc: 'iOS 深色模式主屏外观' },
+      { file: 'iOS-ClearLight.png', name: 'iOS · Clear Light', desc: 'iOS 浅色透明玻璃外观', light: true },
+      { file: 'iOS-ClearDark.png', name: 'iOS · Clear Dark', desc: 'iOS 深色透明玻璃外观' },
+      { file: 'iOS-TintedDark.png', name: 'iOS · Tinted Dark', desc: 'iOS 深色主题着染外观' },
+      { file: 'watchOS-Default.png', name: 'watchOS · Default', desc: '0.90 圆形构图特化，四角留白均衡' }
+    ];
+
+    document.getElementById('matrix').innerHTML = renditions.map(r => `
+      <article class="tile">
+        <div class="tile-stage ${r.light ? 'force-light' : ''}">
+          <img src="composer-renders/${r.file}" alt="${r.name}" />
+        </div>
+        <div>
+          <h3>${r.name}</h3>
+          <p>${r.desc}</p>
+        </div>
+      </article>
+    `).join('');
+
+    function setStage(mode, btn) {
+      document.body.dataset.stage = mode;
+      document.querySelectorAll('.toolbar button.btn').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+    }
+  </script>
+</body>
+</html>

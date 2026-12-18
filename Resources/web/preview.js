@@ -3,6 +3,7 @@
 
 import { escapeHtml, fetchPreviewStatus, startPreview, stopPreview } from './api.js';
 import { captureElementToPngDataUrl } from './markdown.js';
+import { mountCurveLoader, syncSegmentedIndicator } from './ui.js';
 
 const VIEWPORT_PRESETS = {
   fluid: { label: '自适应', width: null, height: null },
@@ -51,27 +52,29 @@ export class WebPreviewViewer {
               <span class="status-dot"></span>
               <span data-el="status-text">检查中…</span>
             </span>
-            <div class="segmented" role="group" aria-label="视口预设">
+            <div class="segmented" data-el="viewport-seg" role="group" aria-label="视口预设">
               ${Object.entries(VIEWPORT_PRESETS)
                 .map(
                   ([key, meta]) =>
-                    `<button type="button" class="seg-btn${key === 'fluid' ? ' active' : ''}" data-viewport="${key}">${meta.label}</button>`
+                    `<button type="button" class="seg-btn${key === 'fluid' ? ' active' : ''}" data-viewport="${key}" data-label="${meta.label}">${meta.label}</button>`
                 )
                 .join('')}
             </div>
-            <span class="meta-chip mono hidden" data-el="scale-chip">100%</span>
+            <span class="meta-chip mono tabular hidden" data-el="scale-chip">100%</span>
           </div>
 
           <div class="toolbar-group">
             <button type="button" class="btn btn-sm btn-ghost hidden" data-action="start-stop">启动</button>
-            <button type="button" class="btn btn-sm btn-ghost" data-action="toggle-logs">查看日志</button>
-            <button type="button" class="btn btn-sm btn-subtle" data-action="display-capture" title="通过浏览器屏幕截取精确像素（适合 WebGL 或跨域资源）">屏幕截取</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-action="toggle-logs">日志</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-action="display-capture" data-tip="通过浏览器屏幕截取精确像素（适合 WebGL 或跨域资源）">屏幕截取</button>
             <button type="button" class="btn btn-sm btn-primary" data-action="dom-capture">截图并批注</button>
           </div>
         </div>
 
         <div class="preview-url-bar">
-          <button type="button" class="icon-btn" data-action="reload" title="刷新预览页面">↻</button>
+          <button type="button" class="btn btn-xs btn-ghost icon-only" data-action="reload" data-tip="刷新预览页面" aria-label="刷新预览页面">
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.2 8a5.2 5.2 0 1 1-1.4-3.5M13.2 3.2v2.7h-2.7"/></svg>
+          </button>
           <form class="preview-path-form" data-el="path-form">
             <span class="preview-path-prefix mono">/p/${escapeHtml(this.artifact.id)}</span>
             <input type="text" class="preview-path-input mono" data-el="path-input" value="/" aria-label="预览相对路径" />
@@ -92,7 +95,7 @@ export class WebPreviewViewer {
           </div>
 
           <div class="stage-overlay" data-el="loading-overlay">
-            <div class="spinner"></div>
+            <div class="curve-loader-slot" data-el="curve-loader"></div>
             <div class="overlay-title" data-el="loading-title">正在准备网页预览环境…</div>
             <div class="overlay-desc" data-el="loading-desc"></div>
           </div>
@@ -143,7 +146,11 @@ export class WebPreviewViewer {
       errorMessage: this.container.querySelector('[data-el="error-message"]'),
       logsDrawer: this.container.querySelector('[data-el="logs-drawer"]'),
       logsBody: this.container.querySelector('[data-el="logs-body"]'),
+      viewportSeg: this.container.querySelector('[data-el="viewport-seg"]'),
+      curveLoader: this.container.querySelector('[data-el="curve-loader"]'),
     };
+    this.stopCurveLoader = mountCurveLoader(this.els.curveLoader, { size: 30, state: 'working' });
+    requestAnimationFrame(() => syncSegmentedIndicator(this.els.viewportSeg, '.active'));
   }
 
   bindEvents() {
@@ -400,6 +407,7 @@ export class WebPreviewViewer {
       }
     });
     this.els.frameOuter.dataset.viewport = key;
+    syncSegmentedIndicator(this.els.viewportSeg, '.active');
     this.applyViewportLayout();
   }
 
@@ -564,6 +572,7 @@ export class WebPreviewViewer {
 
   destroy() {
     this.destroyed = true;
+    this.stopCurveLoader?.();
     this.clearPoll();
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();

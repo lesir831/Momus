@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Momus — App Icon Exploration (5 Concepts)</title>
+  <style>
+    :root {
+      --bg: #0c0c0f;
+      --surface: #15151a;
+      --surface-hover: #1c1c23;
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --text: #f4f4f6;
+      --muted: #9393a3;
+      --accent: #6da7ff;
+    }
+
+    body.light {
+      --bg: #f4f4f1;
+      --surface: #ffffff;
+      --surface-hover: #fafaf8;
+      --border: rgba(0, 0, 0, 0.08);
+      --border-strong: rgba(0, 0, 0, 0.16);
+      --text: #151518;
+      --muted: #666674;
+      --accent: #2563eb;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Helvetica Neue", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 48px 32px 140px;
+      transition: background 0.35s ease, color 0.35s ease;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container { max-width: 1440px; margin: 0 auto; }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 24px;
+      margin-bottom: 40px;
+      padding-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .eyebrow {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 12px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+
+    h1 {
+      font-size: clamp(28px, 3vw, 40px);
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      margin-top: 8px;
+      color: var(--muted);
+      font-size: 15px;
+      max-width: 720px;
+      line-height: 1.6;
+    }
+
+    .controls {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .btn {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 9px 16px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .btn:hover {
+      border-color: var(--border-strong);
+      background: var(--surface-hover);
+    }
+
+    .btn.active {
+      background: var(--text);
+      color: var(--bg);
+      border-color: var(--text);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 24px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 26px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      cursor: pointer;
+      transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease, box-shadow 0.3s ease;
+    }
+
+    .card:hover {
+      transform: translateY(-5px);
+      border-color: var(--border-strong);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.22);
+    }
+
+    .card.picked {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent), 0 24px 60px rgba(0, 0, 0, 0.26);
+    }
+
+    .preview-frame {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      border-radius: 18px;
+      overflow: hidden;
+      background: #111;
+    }
+
+    .preview-frame img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .card:hover .preview-frame img {
+      transform: scale(1.03);
+    }
+
+    .badge {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 11px;
+      font-weight: 600;
+      background: rgba(16, 16, 20, 0.72);
+      color: #fff;
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    .meta h2 {
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .meta .en {
+      font-size: 12px;
+      color: var(--muted);
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      margin-top: 2px;
+    }
+
+    .desc {
+      font-size: 13.5px;
+      line-height: 1.65;
+      color: var(--muted);
+      flex: 1;
+    }
+
+    .tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .tag {
+      font-size: 11px;
+      padding: 4px 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    .scales {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    .scales-label {
+      font-size: 11px;
+      color: var(--muted);
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    }
+
+    .scale-icons {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .mini-icon {
+      overflow: hidden;
+      flex-shrink: 0;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
+    }
+
+    .mini-icon img {
+      width: 148%;
+      height: 148%;
+      margin: -24% 0 0 -24%;
+      display: block;
+    }
+
+    /* Live macOS Dock Simulator */
+    .dock-wrap {
+      position: fixed;
+      left: 50%;
+      bottom: 24px;
+      transform: translateX(-50%);
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .dock-caption {
+      font-size: 11px;
+      color: var(--muted);
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      letter-spacing: 0.06em;
+    }
+
+    .dock {
+      display: flex;
+      align-items: flex-end;
+      gap: 14px;
+      padding: 10px 18px;
+      border-radius: 22px;
+      background: rgba(34, 34, 42, 0.62);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(24px) saturate(160%);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.38);
+    }
+
+    body.light .dock {
+      background: rgba(255, 255, 255, 0.68);
+      border-color: rgba(0, 0, 0, 0.12);
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.14);
+    }
+
+    .dock-item {
+      position: relative;
+      width: 54px;
+      height: 54px;
+      border-radius: 13px;
+      overflow: hidden;
+      cursor: pointer;
+      transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28);
+    }
+
+    .dock-item:hover {
+      transform: translateY(-10px) scale(1.26);
+    }
+
+    .dock-item img {
+      width: 148%;
+      height: 148%;
+      margin: -24% 0 0 -24%;
+      display: block;
+    }
+
+    .dock-sep {
+      width: 1px;
+      height: 36px;
+      background: rgba(255, 255, 255, 0.2);
+      align-self: center;
+      margin: 0 2px;
+    }
+
+    body.light .dock-sep {
+      background: rgba(0, 0, 0, 0.14);
+    }
+
+    .dock-dot {
+      position: absolute;
+      bottom: -8px;
+      left: 50%;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: var(--text);
+      transform: translateX(-50%);
+      opacity: 0;
+    }
+
+    .dock-slot {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .dock-slot.active .dock-dot { opacity: 0.9; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <div class="eyebrow">MOMUS · VISUAL IDENTITY EXPLORATION</div>
+        <h1>Momus 图标设计方案（5 选 1）</h1>
+        <p class="subtitle">
+          参考设计师 <strong>Kubai 枯白 (@Kubai087)</strong> 的 Apple HIG 连续曲率质感、光学透镜折射、陶瓷内凹浮雕与极简拟人图形技法，结合 Momus「CLI Coding Agent ↔ 浏览器实时验收与圈点批注闭环」的核心定位打造。点击卡片可高亮对比，下方悬停可测试 macOS Dock 真实尺寸表现。
+        </p>
+      </div>
+      <div class="controls">
+        <a class="btn active" href="composer.html" style="text-decoration:none;">查看 V2 · Icon Composer 验收 →</a>
+        <button class="btn active" id="btn-dark" onclick="setTheme('dark')">深色背景</button>
+        <button class="btn" id="btn-light" onclick="setTheme('light')">浅色背景</button>
+      </div>
+    </header>
+
+    <div class="grid" id="grid"></div>
+  </div>
+
+  <div class="dock-wrap">
+    <div class="dock-caption">LIVE MACOS DOCK PREVIEW · 悬停查看 Dock 缩放手感</div>
+    <div class="dock" id="dock"></div>
+  </div>
+
+  <script>
+    const concepts = [
+      {
+        id: 'V1',
+        file: 'v1-optical-loupe.png',
+        title: '光镜审阅',
+        en: 'Optical Loupe',
+        ref: '参考 Kubai · AI Studio 光学玻璃折射风格',
+        desc: '哑光黑曜石底壳上，一枚精致的光学水晶球透镜悬停于缎白终端符 >_ 之上，局部放大并带有一丝琥珀色微色散。寓意给只运行在终端里的 coding agent 装上像素级「审阅之眼」。',
+        tags: ['深色极客', '光学玻璃', '终端 + 审阅']
+      },
+      {
+        id: 'V2',
+        file: 'v2-viewport-markup.png',
+        title: '圈点视窗',
+        en: 'Live Viewport & Markup',
+        ref: '参考 Kubai · Rockshot 发光屏幕卷角风格',
+        desc: '暗黑金属外框嵌入高亮钴蓝远程实时视窗与卷角截屏，上方浮现一笔利落的亮珊瑚红手绘批注圈。一眼读懂 Momus「远程看界面 → 截屏 → 圈出问题」的核心流程。',
+        tags: ['高辨识度', '实时预览', '圈点批注']
+      },
+      {
+        id: 'V3',
+        file: 'v3-prism-monogram.png',
+        title: '棱镜刻痕',
+        en: 'Prism Porcelain M',
+        ref: '参考 Kubai · Cromma Code 陶瓷内凹与棱镜边光',
+        desc: '温润哑光白陶瓷底，左下角晕染暖橙至靛蓝棱镜柔光；中央深雕圆润几何 M 与上方一枚独立审阅圆点，同时暗喻首字母 M、审阅者视线与定位标注点。',
+        tags: ['浅色旗舰', '陶瓷雕刻', '永恒品牌标']
+      },
+      {
+        id: 'V4',
+        file: 'v4-momus-mascot.png',
+        title: '终端毒舌眼',
+        en: 'Momus Critic Mascot',
+        ref: '参考 Kubai · Pockit / AI Studio 珠光拟人风格',
+        desc: '致敬希腊神话中的批评之神 Momus：深黑底壳中浮现珠光液态玻璃质感的双峰 M 小精灵面具，左眼是俏皮的终端符 > 眨眼，右眼是精准聚焦的同心瞄准瞳孔 ◉。',
+        tags: ['独立开发灵气', '神话拟人', '极高记忆点']
+      },
+      {
+        id: 'V5',
+        file: 'v5-blueprint-loop.png',
+        title: '网格回环',
+        en: 'Blueprint Feedback Loop',
+        ref: '参考 Kubai · Open Logi 坐标网格与虹彩金属',
+        desc: '暗色精密像素坐标网格之上，一条立体倒角的冰青色虹彩金属丝带绕成完整闭环并折叠出几何 M，环抱中央菱形产物节点——直指「提交 → 验收 → 回传修改」的工程闭环。',
+        tags: ['硬核工程感', '反馈闭环', '暗色坐标网']
+      }
+    ];
+
+    let picked = null;
+
+    function render() {
+      const grid = document.getElementById('grid');
+      grid.innerHTML = concepts.map(c => `
+        <article class="card ${picked === c.id ? 'picked' : ''}" onclick="pick('${c.id}')">
+          <div class="preview-frame">
+            <img src="${c.file}" alt="${c.title}" />
+            <span class="badge">${c.id}</span>
+          </div>
+          <div class="meta">
+            <h2>${c.id} · ${c.title}</h2>
+            <div class="en">${c.en} · ${c.ref}</div>
+          </div>
+          <p class="desc">${c.desc}</p>
+          <div class="tags">${c.tags.map(t => `<span class="tag">${t}</span>`).join('')}</div>
+          <div class="scales">
+            <span class="scales-label">48 / 28 / 16px</span>
+            <div class="scale-icons">
+              ${[48, 28, 16].map(sz => `
+                <div class="mini-icon" style="width:${sz}px;height:${sz}px;border-radius:${Math.round(sz*0.225)}px;">
+                  <img src="${c.file}" alt="" />
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </article>
+      `).join('');
+
+      const dock = document.getElementById('dock');
+      dock.innerHTML = concepts.map(c => `
+        <div class="dock-slot ${picked === c.id ? 'active' : ''}" onclick="pick('${c.id}')" title="${c.id} · ${c.title}">
+          <div class="dock-item"><img src="${c.file}" alt="${c.title}" /></div>
+          <div class="dock-dot"></div>
+        </div>
+      `).join('');
+    }
+
+    function pick(id) {
+      picked = picked === id ? null : id;
+      render();
+    }
+
+    function setTheme(mode) {
+      document.body.classList.toggle('light', mode === 'light');
+      document.getElementById('btn-dark').classList.toggle('active', mode === 'dark');
+      document.getElementById('btn-light').classList.toggle('active', mode === 'light');
+    }
+
+    render();
+  </script>
+</body>
+</html>

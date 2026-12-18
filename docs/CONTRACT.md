@@ -88,15 +88,13 @@ Thread-safe (`final class MomusStore: @unchecked Sendable` guarded by `NSLock`):
   - For runnable `web_source` / `web_url`: lazily starts process (if needed), proxies HTTP requests + WebSocket upgrades (HMR!) to `127.0.0.1:<port>`, and supports Referer/cookie fallback for root-relative asset requests when the request path doesn't match `/api/*`, `/ws/*`, `/p/*`, `/assets/*` (Momus own UI static assets live under `/momus-ui/*` so they NEVER collide with user web app `/assets/*` or `/src/*`!!).
   - **IMPORTANT UI STATIC PATH**: All Momus Web UI static files live under `/momus-ui/` (e.g., `/momus-ui/app.css`, `/momus-ui/app.js`) while `/` and `/tasks/:id` serve `index.html`. That guarantees ZERO path collisions when proxying user web apps that request `/assets/*`, `/src/*`, `/@vite/*`, `/_next/*`!
 
-### Feedback, Screenshot Annotation & Reverse Agent Dispatch
-- `POST /api/tasks/:taskId/feedback` -> JSON `CreateFeedbackRequest` (or multipart/binary image upload + JSON):
+### Feedback & Screenshot Annotation
+- `POST /api/tasks/:taskId/feedback` -> JSON `CreateFeedbackRequest`:
   - Saves `annotatedImageBase64` -> `blobs/<taskId>/feedback/<id>-annotated.png` (and optional `rawImageBase64`)
-  - Writes human+agent readable `prompt.md` summary alongside images
+  - Writes human+agent readable `prompt.md` and `feedback.json` alongside images
   - Updates task status (`changes_requested` when decision == `changes_requested`, `approved` when decision == `approved`)
-  - Wakes any active SSE waiter (`GET /api/tasks/:taskId/wait`) -> sets `deliveryState = .deliveredWait`
-  - If no active waiter AND `dispatchToAgent != false`, invokes `FeedbackDispatcher` asynchronously using `(task.agentName, task.sessionId, task.projectPath)` -> updates `deliveryState` to `dispatched_session` or `dispatch_failed` and broadcasts SSE update!
+  - Wakes any active SSE waiter (`GET /api/tasks/:taskId/wait`) -> sets `deliveryState = .deliveredWait`; otherwise stays `.pending` for `momus feedback` pull or one-click copy in browser (Momus does not spawn external coding-agent CLIs).
   - Returns `201` `{ "ok": true, "feedback": FeedbackRecord, "payload": FeedbackDeliveryPayload }`.
-- `POST /api/feedback/:feedbackId/dispatch` -> Manually retry reverse session dispatch to the original coding agent.
 - `GET /api/feedback/:feedbackId/image` -> Streams annotated PNG (`?raw=1` streams raw PNG).
 - `GET /api/tasks/:taskId/feedback` -> `{ "ok": true, "feedback": [FeedbackRecord], "latestPayload": FeedbackDeliveryPayload? }`.
 
