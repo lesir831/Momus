@@ -35,6 +35,7 @@ public enum FeedbackDecision: String, Codable, Sendable {
 public enum DeliveryState: String, Codable, Sendable {
     case pending = "pending"
     case deliveredWait = "delivered_wait"
+    case deliveredPull = "delivered_pull"
     case dispatchedSession = "dispatched_session"
     case dispatchFailed = "dispatch_failed"
     case manualCopy = "manual_copy"
@@ -197,8 +198,166 @@ public struct ArtifactRecord: Codable, Sendable, Identifiable {
     }
 }
 
+/// Compact reference to an auxiliary DOM element (used in multi-element selection).
+public struct AnnotationElementRef: Codable, Sendable {
+    public var displayName: String?
+    public var cssSelector: String?
+    public var domPath: String?
+    public var componentStack: [String]?
+    public var sourceFile: String?
+    public var sourceLine: Int?
+
+    public init(
+        displayName: String? = nil,
+        cssSelector: String? = nil,
+        domPath: String? = nil,
+        componentStack: [String]? = nil,
+        sourceFile: String? = nil,
+        sourceLine: Int? = nil
+    ) {
+        self.displayName = displayName
+        self.cssSelector = cssSelector
+        self.domPath = domPath
+        self.componentStack = componentStack
+        self.sourceFile = sourceFile
+        self.sourceLine = sourceLine
+    }
+}
+
+/// Structured DOM / component / style target metadata for Web element, text & area annotations.
+public struct AnnotationElementTarget: Codable, Sendable {
+    public var tagName: String?
+    public var displayName: String?
+    public var cssSelector: String?
+    public var domPath: String?
+    public var xpath: String?
+    public var idAttr: String?
+    public var classes: [String]?
+    public var attributes: [String: String]?
+    public var textExcerpt: String?
+    public var outerHtmlSnippet: String?
+    public var componentStack: [String]?
+    public var sourceFile: String?
+    public var sourceLine: Int?
+    public var sourceColumn: Int?
+    public var computedStyles: [String: String]?
+    public var rectPx: [Double]? // [x, y, width, height] in viewport CSS pixels
+    public var pagePath: String?
+    public var viewport: String?
+    public var containedSelectors: [String]?
+    public var relatedTargets: [AnnotationElementRef]?
+
+    public init(
+        tagName: String? = nil,
+        displayName: String? = nil,
+        cssSelector: String? = nil,
+        domPath: String? = nil,
+        xpath: String? = nil,
+        idAttr: String? = nil,
+        classes: [String]? = nil,
+        attributes: [String: String]? = nil,
+        textExcerpt: String? = nil,
+        outerHtmlSnippet: String? = nil,
+        componentStack: [String]? = nil,
+        sourceFile: String? = nil,
+        sourceLine: Int? = nil,
+        sourceColumn: Int? = nil,
+        computedStyles: [String: String]? = nil,
+        rectPx: [Double]? = nil,
+        pagePath: String? = nil,
+        viewport: String? = nil,
+        containedSelectors: [String]? = nil,
+        relatedTargets: [AnnotationElementRef]? = nil
+    ) {
+        self.tagName = tagName
+        self.displayName = displayName
+        self.cssSelector = cssSelector
+        self.domPath = domPath
+        self.xpath = xpath
+        self.idAttr = idAttr
+        self.classes = classes
+        self.attributes = attributes
+        self.textExcerpt = textExcerpt
+        self.outerHtmlSnippet = outerHtmlSnippet
+        self.componentStack = componentStack
+        self.sourceFile = sourceFile
+        self.sourceLine = sourceLine
+        self.sourceColumn = sourceColumn
+        self.computedStyles = computedStyles
+        self.rectPx = rectPx
+        self.pagePath = pagePath
+        self.viewport = viewport
+        self.containedSelectors = containedSelectors
+        self.relatedTargets = relatedTargets
+    }
+}
+
+/// W3C-inspired text quote, offset, source line range, and suggested-change anchor for Markdown / Code / Text / Web Text / PDF.
+public struct AnnotationTextTarget: Codable, Sendable {
+    public var quote: String?
+    public var prefix: String?
+    public var suffix: String?
+    public var startOffset: Int?
+    public var endOffset: Int?
+    public var startLine: Int?
+    public var endLine: Int?
+    public var headingPath: String?
+    public var codeSnippet: String?
+    public var suggestedReplacement: String?
+    public var filePath: String?
+    public var pageNumber: Int?
+
+    public init(
+        quote: String? = nil,
+        prefix: String? = nil,
+        suffix: String? = nil,
+        startOffset: Int? = nil,
+        endOffset: Int? = nil,
+        startLine: Int? = nil,
+        endLine: Int? = nil,
+        headingPath: String? = nil,
+        codeSnippet: String? = nil,
+        suggestedReplacement: String? = nil,
+        filePath: String? = nil,
+        pageNumber: Int? = nil
+    ) {
+        self.quote = quote
+        self.prefix = prefix
+        self.suffix = suffix
+        self.startOffset = startOffset
+        self.endOffset = endOffset
+        self.startLine = startLine
+        self.endLine = endLine
+        self.headingPath = headingPath
+        self.codeSnippet = codeSnippet
+        self.suggestedReplacement = suggestedReplacement
+        self.filePath = filePath
+        self.pageNumber = pageNumber
+    }
+}
+
+/// Timecode / time-range anchor for Video and Audio annotations (Frame.io / Loom style).
+public struct AnnotationTimeTarget: Codable, Sendable {
+    public var startSeconds: Double
+    public var endSeconds: Double?
+    public var formatted: String?
+
+    public init(
+        startSeconds: Double,
+        endSeconds: Double? = nil,
+        formatted: String? = nil
+    ) {
+        self.startSeconds = startSeconds
+        self.endSeconds = endSeconds
+        self.formatted = formatted
+    }
+}
+
 public struct AnnotationShape: Codable, Sendable {
-    public var type: String // "circle", "rect", "arrow", "pen", "pin", "text"
+    /// Canvas types: "circle", "rect", "arrow", "pen", "pin", "text"
+    /// Multi-modal semantic types: "web_element", "web_elements", "web_text", "web_area",
+    /// "text_highlight", "code_line", "video_timestamp", "pdf_page"
+    public var type: String
     public var color: String
     public var x: Double?
     public var y: Double?
@@ -209,6 +368,10 @@ public struct AnnotationShape: Codable, Sendable {
     public var points: [[Double]]?
     public var label: String?
     public var index: Int?
+    public var category: String? // Optional intent tag: "style", "copy", "layout", "interaction", "bug", "suggestion"
+    public var element: AnnotationElementTarget?
+    public var textAnchor: AnnotationTextTarget?
+    public var timeAnchor: AnnotationTimeTarget?
 
     public init(
         type: String,
@@ -221,7 +384,11 @@ public struct AnnotationShape: Codable, Sendable {
         y2: Double? = nil,
         points: [[Double]]? = nil,
         label: String? = nil,
-        index: Int? = nil
+        index: Int? = nil,
+        category: String? = nil,
+        element: AnnotationElementTarget? = nil,
+        textAnchor: AnnotationTextTarget? = nil,
+        timeAnchor: AnnotationTimeTarget? = nil
     ) {
         self.type = type
         self.color = color
@@ -234,6 +401,10 @@ public struct AnnotationShape: Codable, Sendable {
         self.points = points
         self.label = label
         self.index = index
+        self.category = category
+        self.element = element
+        self.textAnchor = textAnchor
+        self.timeAnchor = timeAnchor
     }
 }
 
@@ -249,6 +420,7 @@ public struct FeedbackRecord: Codable, Sendable, Identifiable {
     public var rawImagePath: String?
     public var attachedArtifactIds: [String]
     public var contextNote: String? // e.g. video timestamp or web route
+    public var annotationMode: String? // e.g. "web_dom", "text_highlight", "code_line", "video_timeline", "pdf_page", "image_pin", "screenshot"
     public var deliveryState: DeliveryState
     public var deliveryDetail: String?
     public var createdAt: String
@@ -265,6 +437,7 @@ public struct FeedbackRecord: Codable, Sendable, Identifiable {
         rawImagePath: String? = nil,
         attachedArtifactIds: [String] = [],
         contextNote: String? = nil,
+        annotationMode: String? = nil,
         deliveryState: DeliveryState = .pending,
         deliveryDetail: String? = nil,
         createdAt: String
@@ -280,6 +453,7 @@ public struct FeedbackRecord: Codable, Sendable, Identifiable {
         self.rawImagePath = rawImagePath
         self.attachedArtifactIds = attachedArtifactIds
         self.contextNote = contextNote
+        self.annotationMode = annotationMode
         self.deliveryState = deliveryState
         self.deliveryDetail = deliveryDetail
         self.createdAt = createdAt
@@ -380,6 +554,7 @@ public struct CreateFeedbackRequest: Codable, Sendable {
     public var rawImageBase64: String?
     public var attachedArtifactIds: [String]?
     public var contextNote: String?
+    public var annotationMode: String?
 
     public init(
         round: Int? = nil,
@@ -390,7 +565,8 @@ public struct CreateFeedbackRequest: Codable, Sendable {
         annotatedImageBase64: String? = nil,
         rawImageBase64: String? = nil,
         attachedArtifactIds: [String]? = nil,
-        contextNote: String? = nil
+        contextNote: String? = nil,
+        annotationMode: String? = nil
     ) {
         self.round = round
         self.artifactId = artifactId
@@ -401,6 +577,7 @@ public struct CreateFeedbackRequest: Codable, Sendable {
         self.rawImageBase64 = rawImageBase64
         self.attachedArtifactIds = attachedArtifactIds
         self.contextNote = contextNote
+        self.annotationMode = annotationMode
     }
 }
 

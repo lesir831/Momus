@@ -182,11 +182,14 @@ enum CLIRenderer {
             lines.append("")
             lines.append("• [\(decisionLabel(item.decision))] 第 \(item.round) 轮 · \(item.id) · \(item.createdAt)")
             lines.append("  意见: \(item.comment)")
+            if let mode = annotationModeLabel(item.annotationMode) {
+                lines.append("  方式: \(mode)")
+            }
             if let ctx = item.contextNote, !ctx.isEmpty {
                 lines.append("  位置: \(ctx)")
             }
             if !item.annotations.isEmpty {
-                lines.append("  标注: \(item.annotations.count) 处")
+                lines.append("  标注: \(item.annotations.count) 处（\(summarizeAnnotationTypes(item.annotations))）")
             }
             if let img = item.annotatedImagePath {
                 lines.append("  截图: \(img)")
@@ -481,6 +484,51 @@ enum CLIRenderer {
         }
     }
 
+    private static func annotationModeLabel(_ mode: String?) -> String? {
+        switch mode {
+        case "web_dom": return "网页元素 / 划词批注"
+        case "text_highlight": return "文本划线批注"
+        case "code_line": return "代码 / 行级批注"
+        case "video_timeline": return "视频时间轴批注"
+        case "pdf_page": return "PDF 页码引文批注"
+        case "image_pin": return "图片钉标批注"
+        case "screenshot": return "截图画布批注"
+        default: return nil
+        }
+    }
+
+    private static func summarizeAnnotationTypes(_ annotations: [AnnotationShape]) -> String {
+        var counts: [(String, Int)] = []
+        var indices: [String: Int] = [:]
+        for ann in annotations {
+            let name: String
+            switch ann.type {
+            case "web_element": name = "网页元素"
+            case "web_elements": name = "多元素"
+            case "web_text": name = "网页划词"
+            case "web_area": name = "网页区域"
+            case "text_highlight": name = "文本划线"
+            case "code_line": name = "代码行"
+            case "video_timestamp": name = "视频时间轴"
+            case "pdf_page": name = "PDF页码"
+            case "circle": name = "圈选"
+            case "rect": name = "矩形"
+            case "arrow": name = "箭头"
+            case "pen": name = "画笔"
+            case "pin": name = "序号"
+            case "text": name = "文字"
+            default: name = ann.type
+            }
+            if let i = indices[name] {
+                counts[i].1 += 1
+            } else {
+                indices[name] = counts.count
+                counts.append((name, 1))
+            }
+        }
+        return counts.map { "\($0.0) \($0.1)" }.joined(separator: " · ")
+    }
+
     private static func decisionLabel(_ decision: FeedbackDecision) -> String {
         switch decision {
         case .changesRequested: return "需修改"
@@ -491,11 +539,10 @@ enum CLIRenderer {
 
     private static func deliveryLabel(_ state: DeliveryState) -> String {
         switch state {
-        case .pending: return "待拉取"
-        case .deliveredWait: return "已送达等待中 Agent"
-        case .dispatchedSession: return "已回传原会话"
-        case .dispatchFailed: return "回传失败"
-        case .manualCopy: return "已手动复制"
+        case .pending: return "Agent 未读"
+        case .deliveredWait, .deliveredPull, .dispatchedSession: return "Agent 已读"
+        case .dispatchFailed: return "Agent 未读"
+        case .manualCopy: return "Agent 未读"
         }
     }
 

@@ -608,6 +608,20 @@ public final class MomusHTTPServer: MomusServerRunnerProtocol, @unchecked Sendab
         if segments.count == 3 && segments[1] == "tasks" {
             let taskId = segments[2]
             if method == "GET" {
+                let wantsAck = (head.queryItems["ack"] == "1" || head.queryItems["ack"]?.lowercased() == "true")
+                if wantsAck {
+                    let marked = (try? store.markPendingFeedbackRead(
+                        taskId: taskId,
+                        state: .deliveredPull,
+                        detail: "已由 momus show 读取"
+                    )) ?? []
+                    for fb in marked {
+                        eventHub.broadcast(
+                            event: "feedback_updated",
+                            payload: FeedbackEventPayload(taskId: taskId, feedback: fb)
+                        )
+                    }
+                }
                 guard let detail = try store.getTaskDetail(id: taskId, reviewBaseUrl: reviewBaseURL(from: head)) else {
                     try writer.sendError("任务不存在：\(taskId)", status: 404, code: "ERR_NOT_FOUND")
                     return false
@@ -709,6 +723,22 @@ public final class MomusHTTPServer: MomusServerRunnerProtocol, @unchecked Sendab
                     guard try store.getTask(id: taskId) != nil else {
                         try writer.sendError("任务不存在：\(taskId)", status: 404, code: "ERR_NOT_FOUND")
                         return false
+                    }
+                    let suppressAck = (head.queryItems["ack"] == "0" || head.queryItems["ack"]?.lowercased() == "false")
+                    if !suppressAck {
+                        let isCLI = (head.header("x-momus-client")?.lowercased() == "cli")
+                        let detail = isCLI ? "已由 momus feedback 拉取阅读" : "已由 Agent 接口拉取阅读"
+                        let marked = (try? store.markPendingFeedbackRead(
+                            taskId: taskId,
+                            state: .deliveredPull,
+                            detail: detail
+                        )) ?? []
+                        for fb in marked {
+                            eventHub.broadcast(
+                                event: "feedback_updated",
+                                payload: FeedbackEventPayload(taskId: taskId, feedback: fb)
+                            )
+                        }
                     }
                     let items = try store.listFeedback(taskId: taskId)
                     let latestPayload = items.first.flatMap { try? store.buildFeedbackDeliveryPayload(feedbackId: $0.id) }

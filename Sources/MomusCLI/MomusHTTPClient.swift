@@ -174,15 +174,20 @@ final class MomusHTTPClient: @unchecked Sendable {
         return resp.tasks
     }
 
-    func getTaskDetail(taskId: String) async throws -> TaskDetailResponse {
+    func getTaskDetail(taskId: String, acknowledgeFeedback: Bool = false) async throws -> TaskDetailResponse {
         let encodedId = encodePathSegment(taskId)
-        let req = try makeRequest(path: "/api/tasks/\(encodedId)", method: "GET")
+        let query: [URLQueryItem] = acknowledgeFeedback ? [URLQueryItem(name: "ack", value: "1")] : []
+        let req = try makeRequest(path: "/api/tasks/\(encodedId)", queryItems: query, method: "GET")
         return try await sendJSON(req, as: TaskDetailResponse.self)
     }
 
     func getFeedback(taskId: String) async throws -> FeedbackListAPIResponse {
         let encodedId = encodePathSegment(taskId)
-        let req = try makeRequest(path: "/api/tasks/\(encodedId)/feedback", method: "GET")
+        let req = try makeRequest(
+            path: "/api/tasks/\(encodedId)/feedback",
+            queryItems: [URLQueryItem(name: "ack", value: "1")],
+            method: "GET"
+        )
         return try await sendJSON(req, as: FeedbackListAPIResponse.self)
     }
 
@@ -369,6 +374,7 @@ final class MomusHTTPClient: @unchecked Sendable {
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("cli", forHTTPHeaderField: "X-Momus-Client")
         if let authToken, !authToken.isEmpty {
             request.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
         }

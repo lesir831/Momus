@@ -997,9 +997,13 @@ export class AnnotationStudio {
     }
 
     const comment = this.els.commentInput.value.trim();
-    if (this.decision === 'changes_requested' && !comment) {
+    const shapeLabels = this.shapes
+      .map((s, idx) => (s.label && s.label.trim() ? `#${s.type === 'pin' && s.index ? s.index : idx + 1} ${s.label.trim()}` : null))
+      .filter(Boolean);
+
+    if (this.decision === 'changes_requested' && !comment && shapeLabels.length === 0) {
       if (this.els.commentHint) {
-        this.els.commentHint.textContent = '请填写具体的修改意见后再提交';
+        this.els.commentHint.textContent = '请填写修改意见，或在画布标注中添加文字说明后再提交';
         this.els.commentHint.classList.add('is-error');
       }
       this.els.commentInput.focus();
@@ -1009,6 +1013,8 @@ export class AnnotationStudio {
       this.els.commentHint.textContent = '';
       this.els.commentHint.classList.remove('is-error');
     }
+
+    const finalComment = comment || (shapeLabels.length > 0 ? shapeLabels.join('；') : '（附带标注截图）');
 
     this.submitting = true;
     const origText = this.els.submitBtn.textContent;
@@ -1024,7 +1030,8 @@ export class AnnotationStudio {
         round: this.task.currentRound,
         artifactId: this.artifact?.id || null,
         decision: this.decision,
-        comment: comment || '（附带标注截图）',
+        comment: finalComment,
+        annotationMode: 'screenshot',
         annotations: this.exportAnnotationsPayload(),
         annotatedImageBase64: stripDataUrlPrefix(annotatedDataUrl),
         rawImageBase64: stripDataUrlPrefix(this.rawDataUrl),

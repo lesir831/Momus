@@ -1,9 +1,11 @@
 // Resources/web/preview.js
-// Interactive same-origin Web preview viewer for web_source & web_url artifacts.
+// Interactive same-origin Web preview viewer with industry-leading live DOM Element / Multi-Select / Area / Text Annotation.
 
+import { AnnotationDraftDock } from './annotation-dock.js';
 import { escapeHtml, fetchPreviewStatus, startPreview, stopPreview } from './api.js';
 import { captureElementToPngDataUrl } from './markdown.js';
 import { mountCurveLoader, syncSegmentedIndicator } from './ui.js';
+import { WebAnnotator } from './web-annotator.js';
 
 const VIEWPORT_PRESETS = {
   fluid: { label: '自适应', width: null, height: null },
@@ -23,15 +25,19 @@ function statusPresentation(preview) {
 }
 
 export class WebPreviewViewer {
-  constructor(container, { artifact, onAnnotate, onToast }) {
+  constructor(container, { task = null, artifact, userUploads = [], onAnnotate, onFeedbackSubmitted, onToast }) {
     this.container = container;
+    this.task = task;
     this.artifact = artifact;
+    this.userUploads = userUploads;
     this.onAnnotate = onAnnotate;
+    this.onFeedbackSubmitted = onFeedbackSubmitted;
     this.onToast = onToast;
 
     this.destroyed = false;
     this.preview = null;
     this.viewport = 'fluid';
+    this.viewportScale = 1;
     this.logsOpen = false;
     this.pollTimer = null;
     this.currentRelativePath = '/';
@@ -39,8 +45,15 @@ export class WebPreviewViewer {
     this.resizeObserver = null;
 
     this.render();
+    this.initAnnotator();
     this.bindEvents();
     this.initPreview();
+  }
+
+  setTaskContext({ task, userUploads }) {
+    if (task) this.task = task;
+    if (Array.isArray(userUploads)) this.userUploads = userUploads;
+    this.dock?.setTaskContext({ task: this.task, userUploads: this.userUploads });
   }
 
   render() {
@@ -52,6 +65,16 @@ export class WebPreviewViewer {
               <span class="status-dot"></span>
               <span data-el="status-text">检查中…</span>
             </span>
+
+            <div class="segmented preview-mode-seg" data-el="mode-seg" role="group" aria-label="网页交互或批注模式">
+              <button type="button" class="seg-btn active" data-web-mode="browse" data-label="交互浏览" data-tip="正常点击和操作网页（快捷键 V）">
+                交互浏览
+              </button>
+              <button type="button" class="seg-btn" data-web-mode="annotate" data-label="元素批注" data-tip="点选 DOM 元素、拖选区域或划词批注（快捷键 A）">
+                元素批注
+              </button>
+            </div>
+
             <div class="segmented" data-el="viewport-seg" role="group" aria-label="视口预设">
               ${Object.entries(VIEWPORT_PRESETS)
                 .map(
@@ -66,8 +89,28 @@ export class WebPreviewViewer {
           <div class="toolbar-group">
             <button type="button" class="btn btn-sm btn-ghost hidden" data-action="start-stop">启动</button>
             <button type="button" class="btn btn-sm btn-ghost" data-action="toggle-logs">日志</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-action="dom-capture" data-tip="将当前视口截成图片并在画布上画箭头/圈选">截图画图</button>
             <button type="button" class="btn btn-sm btn-secondary" data-action="display-capture" data-tip="通过浏览器屏幕截取精确像素（适合 WebGL 或跨域资源）">屏幕截取</button>
-            <button type="button" class="btn btn-sm btn-primary" data-action="dom-capture">截图并批注</button>
+            <button type="button" class="btn btn-sm btn-primary" data-action="quick-annotate" data-tip="开启元素点选与划词批注模式（快捷键 A）">开始批注</button>
+          </div>
+        </div>
+
+        <!-- Contextual Sub-Toolbar shown when Web Annotate Mode is active -->
+        <div class="wa-subbar hidden" data-el="wa-subbar">
+          <div class="toolbar-group">
+            <div class="segmented" data-el="subtool-seg" role="group" aria-label="网页批注工具">
+              <button type="button" class="seg-btn active" data-subtool="element" data-label="点选元素 / 框选">点选元素 / 框选</button>
+              <button type="button" class="seg-btn" data-subtool="text" data-label="划词批注">划词批注</button>
+            </div>
+            <button type="button" class="btn btn-xs btn-ghost" data-action="toggle-freeze" aria-pressed="false" data-tip="冻结 CSS 动画、过渡和视频，方便选中动态状态（快捷键 F）">
+              冻结动画
+            </button>
+            <button type="button" class="btn btn-xs btn-ghost active" data-action="toggle-pins" aria-pressed="true" data-tip="显示或隐藏页面上的序号标记（快捷键 H）">
+              显示标记
+            </button>
+          </div>
+          <div class="wa-subbar-hint" data-el="wa-hint">
+            单击选中元素 · 拖拽框选区域 · ⌘+点击多选 · ↑/↓ 切换父子层级 · 按住 Alt 临时点击网页
           </div>
         </div>
 
@@ -91,6 +134,7 @@ export class WebPreviewViewer {
                 title="${escapeHtml(this.artifact.title)}"
                 sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-modals allow-downloads"
               ></iframe>
+              <div class="web-ann-overlay" data-el="web-ann-overlay"></div>
             </div>
           </div>
 
@@ -110,6 +154,9 @@ export class WebPreviewViewer {
             </div>
           </div>
         </div>
+
+        <!-- Unified Annotation Draft Queue & Submit Dock -->
+        <div class="dock-slot hidden" data-el="dock-slot"></div>
 
         <div class="preview-logs-drawer hidden" data-el="logs-drawer">
           <div class="logs-drawer-header">
@@ -132,6 +179,13 @@ export class WebPreviewViewer {
       logsBtn: this.container.querySelector('[data-action="toggle-logs"]'),
       domCaptureBtn: this.container.querySelector('[data-action="dom-capture"]'),
       displayCaptureBtn: this.container.querySelector('[data-action="display-capture"]'),
+      quickAnnotateBtn: this.container.querySelector('[data-action="quick-annotate"]'),
+      modeSeg: this.container.querySelector('[data-el="mode-seg"]'),
+      subbar: this.container.querySelector('[data-el="wa-subbar"]'),
+      subtoolSeg: this.container.querySelector('[data-el="subtool-seg"]'),
+      waHint: this.container.querySelector('[data-el="wa-hint"]'),
+      freezeBtn: this.container.querySelector('[data-action="toggle-freeze"]'),
+      pinsBtn: this.container.querySelector('[data-action="toggle-pins"]'),
       pathForm: this.container.querySelector('[data-el="path-form"]'),
       pathInput: this.container.querySelector('[data-el="path-input"]'),
       openTab: this.container.querySelector('[data-el="open-tab"]'),
@@ -139,6 +193,8 @@ export class WebPreviewViewer {
       frameOuter: this.container.querySelector('[data-el="frame-outer"]'),
       frameShell: this.container.querySelector('[data-el="frame-shell"]'),
       iframe: this.container.querySelector('[data-el="iframe"]'),
+      webAnnOverlay: this.container.querySelector('[data-el="web-ann-overlay"]'),
+      dockSlot: this.container.querySelector('[data-el="dock-slot"]'),
       loadingOverlay: this.container.querySelector('[data-el="loading-overlay"]'),
       loadingTitle: this.container.querySelector('[data-el="loading-title"]'),
       loadingDesc: this.container.querySelector('[data-el="loading-desc"]'),
@@ -150,7 +206,94 @@ export class WebPreviewViewer {
       curveLoader: this.container.querySelector('[data-el="curve-loader"]'),
     };
     this.stopCurveLoader = mountCurveLoader(this.els.curveLoader, { size: 30, state: 'working' });
-    requestAnimationFrame(() => syncSegmentedIndicator(this.els.viewportSeg, '.active'));
+    requestAnimationFrame(() => {
+      syncSegmentedIndicator(this.els.viewportSeg, '.active');
+      syncSegmentedIndicator(this.els.modeSeg, '.active');
+    });
+  }
+
+  initAnnotator() {
+    this.dock = new AnnotationDraftDock(this.els.dockSlot, {
+      task: this.task,
+      artifact: this.artifact,
+      annotationMode: 'web_dom',
+      userUploads: this.userUploads,
+      extraToggles: [
+        {
+          id: 'attachSnapshot',
+          label: '附带视口截图',
+          checked: false,
+          tip: '默认仅回传精确 DOM/组件/样式/划词位置，勾选后额外附带一张带序号标记的视口截图',
+        },
+      ],
+      getContextNote: () => this.buildContextNote(),
+      beforeSubmit: async ({ items, extraState }) => {
+        if (!extraState.attachSnapshot) return null;
+        try {
+          const snap = await this.webAnnotator.captureAnnotatedViewport(items);
+          return snap || null;
+        } catch {
+          return null;
+        }
+      },
+      onHighlightItem: (item) => this.webAnnotator?.highlightDraftItem(item),
+      onFocusItem: (item) => this.webAnnotator?.focusDraftItem(item),
+      onChange: () => this.webAnnotator?.scheduleOverlaySync(),
+      onSubmitted: (res) => {
+        this.webAnnotator?.scheduleOverlaySync();
+        this.onFeedbackSubmitted?.(res);
+      },
+      onToast: (msg, tone) => this.onToast?.(msg, tone),
+    });
+
+    this.webAnnotator = new WebAnnotator({
+      iframe: this.els.iframe,
+      overlayEl: this.els.webAnnOverlay,
+      dock: this.dock,
+      getPagePath: () => {
+        this.syncPathFromIframe();
+        return this.currentRelativePath || '/';
+      },
+      getViewportInfo: () => ({
+        label: VIEWPORT_PRESETS[this.viewport]?.label || '自适应',
+        scale: this.viewportScale || 1,
+      }),
+      onModeChange: (state) => this.syncAnnotatorChrome(state),
+      onToast: (msg, tone) => this.onToast?.(msg, tone),
+      onNavigateToPath: (relPath) => this.loadIframePath(relPath),
+    });
+  }
+
+  syncAnnotatorChrome(state) {
+    const isAnnotate = state.mode === 'annotate';
+    this.els.modeSeg.querySelectorAll('[data-web-mode]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.webMode === state.mode);
+    });
+    syncSegmentedIndicator(this.els.modeSeg, '.active');
+
+    this.els.subbar.classList.toggle('hidden', !isAnnotate);
+    this.els.quickAnnotateBtn.textContent = isAnnotate ? '退出批注' : '开始批注';
+    this.els.quickAnnotateBtn.classList.toggle('btn-primary', !isAnnotate);
+    this.els.quickAnnotateBtn.classList.toggle('btn-secondary', isAnnotate);
+
+    this.els.subtoolSeg.querySelectorAll('[data-subtool]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.subtool === state.subTool);
+    });
+    if (isAnnotate) {
+      requestAnimationFrame(() => syncSegmentedIndicator(this.els.subtoolSeg, '.active'));
+    }
+
+    this.els.waHint.textContent =
+      state.subTool === 'text'
+        ? '在网页上拖拽选中任意文字即可划词批注 · 自动记录原文上下文与所在 DOM 元素'
+        : '单击选中元素 · 拖拽框选区域 · ⌘+点击多选 · ↑/↓ 切换父子层级 · 按住 Alt 临时点击网页';
+
+    this.els.freezeBtn.classList.toggle('active', state.animationsFrozen);
+    this.els.freezeBtn.setAttribute('aria-pressed', String(state.animationsFrozen));
+    this.els.freezeBtn.textContent = state.animationsFrozen ? '恢复动画' : '冻结动画';
+
+    this.els.pinsBtn.classList.toggle('active', state.pinsVisible);
+    this.els.pinsBtn.setAttribute('aria-pressed', String(state.pinsVisible));
   }
 
   bindEvents() {
@@ -160,6 +303,18 @@ export class WebPreviewViewer {
     root.addEventListener('click', (evt) => {
       const btn = evt.target.closest('button');
       if (!btn) return;
+
+      const webMode = btn.dataset.webMode;
+      if (webMode) {
+        this.webAnnotator.setMode(webMode);
+        return;
+      }
+
+      const subtool = btn.dataset.subtool;
+      if (subtool) {
+        this.webAnnotator.setSubTool(subtool);
+        return;
+      }
 
       const vp = btn.dataset.viewport;
       if (vp && VIEWPORT_PRESETS[vp]) {
@@ -187,6 +342,13 @@ export class WebPreviewViewer {
         this.captureDomSnapshot();
       } else if (action === 'display-capture') {
         this.captureViaDisplayMedia();
+      } else if (action === 'quick-annotate') {
+        const cur = this.webAnnotator.getState().mode;
+        this.webAnnotator.setMode(cur === 'annotate' ? 'browse' : 'annotate');
+      } else if (action === 'toggle-freeze') {
+        this.webAnnotator.toggleAnimationFreeze();
+      } else if (action === 'toggle-pins') {
+        this.webAnnotator.togglePinsVisible();
       }
     });
 
@@ -201,12 +363,20 @@ export class WebPreviewViewer {
     this.els.iframe.addEventListener('load', () => {
       if (this.destroyed) return;
       this.syncPathFromIframe();
+      this.webAnnotator.attachToIframe();
     });
 
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.applyViewportLayout());
       this.resizeObserver.observe(this.els.stage);
     }
+  }
+
+  /**
+   * Public hook called by MomusApp when user clicks a submitted web annotation in the Feedback Panel.
+   */
+  focusAnnotation(ann) {
+    this.webAnnotator?.focusSubmittedAnnotation(ann);
   }
 
   async initPreview() {
@@ -300,7 +470,6 @@ export class WebPreviewViewer {
     const { label, tone } = statusPresentation(preview);
     this.setStatusPill(label, tone);
 
-    // Show Start/Stop button for runnable process previews
     const isProcess = preview.mode === 'process';
     this.els.startStopBtn.classList.toggle('hidden', !isProcess);
     if (isProcess) {
@@ -308,7 +477,6 @@ export class WebPreviewViewer {
       this.els.startStopBtn.textContent = running ? '停止' : '启动';
     }
 
-    // Update logs
     if (Array.isArray(preview.recentLogs) && preview.recentLogs.length > 0) {
       this.els.logsBody.textContent = preview.recentLogs.join('\n');
       this.els.logsBody.scrollTop = this.els.logsBody.scrollHeight;
@@ -416,18 +584,21 @@ export class WebPreviewViewer {
     const shell = this.els.frameShell;
     const outer = this.els.frameOuter;
     if (!preset || !preset.width) {
+      this.viewportScale = 1;
       shell.style.width = '100%';
       shell.style.height = '100%';
       shell.style.transform = '';
       outer.style.width = '100%';
       outer.style.height = '100%';
       this.els.scaleChip.classList.add('hidden');
+      this.webAnnotator?.scheduleOverlaySync();
       return;
     }
 
     const availW = Math.max(240, this.els.stage.clientWidth - 40);
     const availH = Math.max(240, this.els.stage.clientHeight - 40);
     const scale = Math.min(1, availW / preset.width, availH / preset.height);
+    this.viewportScale = scale;
 
     shell.style.width = `${preset.width}px`;
     shell.style.height = `${preset.height}px`;
@@ -439,11 +610,15 @@ export class WebPreviewViewer {
 
     this.els.scaleChip.textContent = `${Math.round(scale * 100)}%`;
     this.els.scaleChip.classList.remove('hidden');
+    this.webAnnotator?.scheduleOverlaySync();
   }
 
   buildContextNote() {
+    this.syncPathFromIframe();
     const presetLabel = VIEWPORT_PRESETS[this.viewport]?.label || '自适应';
-    return `页面路径 ${this.currentRelativePath || '/'}（${presetLabel}）`;
+    const w = this.els.iframe.contentWindow?.innerWidth || Math.round(this.els.iframe.clientWidth);
+    const h = this.els.iframe.contentWindow?.innerHeight || Math.round(this.els.iframe.clientHeight);
+    return `页面路径 ${this.currentRelativePath || '/'} · 视口 ${w}×${h}（${presetLabel}）`;
   }
 
   async captureDomSnapshot() {
@@ -478,7 +653,7 @@ export class WebPreviewViewer {
       });
     } catch (err) {
       this.onToast?.(
-        `${err.message || 'DOM 截图失败'} — 可点击右侧「屏幕截取」获取精确画面`,
+        `${err.message || 'DOM 截图失败'} — 可点击「屏幕截取」获取精确画面`,
         'error'
       );
     } finally {
@@ -512,7 +687,6 @@ export class WebPreviewViewer {
       video.muted = true;
       await video.play();
 
-      // Wait one animation frame for crisp rendered frame
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
       const vw = video.videoWidth;
@@ -528,7 +702,6 @@ export class WebPreviewViewer {
       const canvas = document.createElement('canvas');
       const ctx = canvas.getContext('2d');
 
-      // If capturing current browser tab, crop accurately to the iframe bounding box!
       const isCurrentTab =
         settings.displaySurface === 'browser' &&
         Math.abs(vw / Math.max(1, window.innerWidth) - vh / Math.max(1, window.innerHeight)) < 0.25 &&
@@ -572,6 +745,7 @@ export class WebPreviewViewer {
 
   destroy() {
     this.destroyed = true;
+    this.webAnnotator?.destroy();
     this.stopCurveLoader?.();
     this.clearPoll();
     if (this.resizeObserver) {

@@ -3,6 +3,9 @@
 // Built with crafted zero-dependency primitives distilled from vibedesign.tips (Tips 001–031).
 
 import {
+  ANNOTATION_CATEGORY_META,
+  ANNOTATION_MODE_META,
+  ANNOTATION_TYPE_META,
   ARTIFACT_KIND_META,
   DECISION_META,
   DELIVERY_META,
@@ -24,17 +27,24 @@ import {
   formatFullTime,
   formatMemoryMB,
   formatRelativeTime,
+  formatTimecode,
   formatVideoTimestamp,
   getAgentTone,
+  inferAnnotationMode,
   isDownloadableKind,
+  isPdfArtifact,
   isTextPreviewableArtifact,
+  stripDataUrlPrefix,
   updateTaskStatus,
   uploadUserArtifact,
 } from './api.js';
+import { AnnotationDraftDock } from './annotation-dock.js';
 import { AnnotationStudio } from './annotator.js';
 import { LiveViewer } from './live.js';
 import { captureElementToPngDataUrl, renderMarkdown } from './markdown.js';
 import { WebPreviewViewer } from './preview.js';
+import { CodeLineAnnotator, PdfPageAnnotator, TextHighlightAnnotator } from './text-annotator.js';
+import { VideoTimelineAnnotator } from './video-annotator.js';
 import {
   ToastManager,
   TooltipManager,
@@ -96,12 +106,16 @@ function kindIconSvg(kind) {
 // MARK: - Inline Media Viewers (Image, Video, Markdown, File)
 
 class ImageViewer {
-  constructor(container, { artifact, onAnnotate, onToast }) {
+  constructor(container, { task = null, artifact, userUploads = [], onAnnotate, onFeedbackSubmitted, onToast }) {
     this.container = container;
+    this.task = task;
     this.artifact = artifact;
+    this.userUploads = userUploads;
     this.onAnnotate = onAnnotate;
+    this.onFeedbackSubmitted = onFeedbackSubmitted;
     this.onToast = onToast;
 
+    this.mode = 'view'; // 'view' | 'pin' (Figma-style quick on-canvas pins)
     this.zoom = 1;
     this.fitZoom = 1;
     this.panX = 0;
@@ -109,17 +123,28 @@ class ImageViewer {
     this.checkerboard = false;
     this.dragging = false;
     this.dragStart = { x: 0, y: 0, panX: 0, panY: 0 };
+    this.pendingPin = null;
+    this.highlightedPinId = null;
 
     this._onWindowMove = (e) => this.handleDragMove(e);
     this._onWindowUp = () => this.handleDragEnd();
     this._onResize = () => {
       if (this.els?.img?.naturalWidth && Math.abs(this.zoom - this.fitZoom) < 0.02) {
         this.fitToStage();
+      } else {
+        this.renderPinsOverlay();
       }
     };
 
     this.render();
+    this.initDock();
     this.bindEvents();
+  }
+
+  setTaskContext({ task, userUploads }) {
+    if (task) this.task = task;
+    if (Array.isArray(userUploads)) this.userUploads = userUploads;
+    this.dock?.setTaskContext({ task: this.task, userUploads: this.userUploads });
   }
 
   render() {
@@ -130,6 +155,10 @@ class ImageViewer {
       <div class="viewer-shell image-viewer">
         <div class="viewer-toolbar">
           <div class="toolbar-group">
+            <div class="segmented" data-el="img-mode-seg" role="group" aria-label="图片操作模式">
+              <button type="button" class="seg-btn active" data-img-mode="view" data-label="浏览缩放">浏览缩放</button>
+              <button type="button" class="seg-btn" data-img-mode="pin" data-label="点选钉标" data-tip="Figma 风格：直接点击图片任意位置放置序号批注钉">点选钉标</button>
+            </div>
             <button type="button" class="btn btn-xs btn-secondary icon-only" data-action="zoom-out" data-tip="缩小" aria-label="缩小">−</button>
             <span class="meta-chip mono tabular" data-el="zoom-chip">100%</span>
             <button type="button" class="btn btn-xs btn-secondary icon-only" data-action="zoom-in" data-tip="放大" aria-label="放大">+</button>
@@ -142,29 +171,90 @@ class ImageViewer {
           </div>
           <div class="toolbar-group">
             <a class="btn btn-sm btn-secondary" href="${downloadHref}" download>下载原文件</a>
-            <button type="button" class="btn btn-sm btn-primary" data-action="annotate">直接批注</button>
+            <button type="button" class="btn btn-sm btn-primary" data-action="annotate">画笔工作室</button>
           </div>
         </div>
         <div class="image-stage" data-el="stage">
-          <img class="image-stage-img is-loading" data-el="img" src="${src}" alt="${escapeHtml(this.artifact.title)}" draggable="false" />
+          <div class="image-canvas-wrap" data-el="canvas-wrap">
+            <img class="image-stage-img is-loading" data-el="img" src="${src}" alt="${escapeHtml(this.artifact.title)}" draggable="false" />
+            <div class="image-pins-layer" data-el="pins-layer"></div>
+          </div>
+          <form class="inline-popover hidden" data-el="pin-popover" autocomplete="off">
+            <span class="inline-popover-badge" data-el="pin-badge">1</span>
+            <input type="text" class="inline-popover-input" data-el="pin-input" placeholder="输入此位置批注，Enter 确认…" />
+            <button type="submit" class="btn btn-xs btn-primary">确定</button>
+            <button type="button" class="btn btn-xs btn-ghost" data-action="cancel-pin">取消</button>
+          </form>
         </div>
+        <div class="dock-slot hidden" data-el="dock-slot"></div>
       </div>
     `;
 
     this.els = {
       root: this.container.firstElementChild,
+      modeSeg: this.container.querySelector('[data-el="img-mode-seg"]'),
       stage: this.container.querySelector('[data-el="stage"]'),
+      canvasWrap: this.container.querySelector('[data-el="canvas-wrap"]'),
       img: this.container.querySelector('[data-el="img"]'),
+      pinsLayer: this.container.querySelector('[data-el="pins-layer"]'),
+      pinPopover: this.container.querySelector('[data-el="pin-popover"]'),
+      pinBadge: this.container.querySelector('[data-el="pin-badge"]'),
+      pinInput: this.container.querySelector('[data-el="pin-input"]'),
+      dockSlot: this.container.querySelector('[data-el="dock-slot"]'),
       zoomChip: this.container.querySelector('[data-el="zoom-chip"]'),
       dimChip: this.container.querySelector('[data-el="dim-chip"]'),
       checkerBtn: this.container.querySelector('[data-action="toggle-checker"]'),
     };
+    requestAnimationFrame(() => syncSegmentedIndicator(this.els.modeSeg, '.active'));
+  }
+
+  initDock() {
+    this.dock = new AnnotationDraftDock(this.els.dockSlot, {
+      task: this.task,
+      artifact: this.artifact,
+      annotationMode: 'image_pin',
+      userUploads: this.userUploads,
+      getContextNote: () => {
+        const nw = this.els.img?.naturalWidth || 0;
+        const nh = this.els.img?.naturalHeight || 0;
+        return nw && nh ? `图片原图 (${nw}×${nh})` : this.artifact.title;
+      },
+      beforeSubmit: async ({ items }) => this.renderBakedPinImages(items),
+      onHighlightItem: (item) => {
+        this.highlightedPinId = item ? item.id : null;
+        this.renderPinsOverlay();
+      },
+      onFocusItem: (item) => {
+        if (!item) return;
+        this.highlightedPinId = item.id;
+        this.renderPinsOverlay();
+        this.openEditPinPopover(item);
+      },
+      onChange: () => this.renderPinsOverlay(),
+      onSubmitted: (res) => {
+        this.renderPinsOverlay();
+        this.onFeedbackSubmitted?.(res);
+      },
+      onToast: (msg, tone) => this.onToast?.(msg, tone),
+    });
   }
 
   bindEvents() {
     this.els.root.addEventListener('click', (evt) => {
+      const pinBtn = evt.target.closest('[data-img-pin-id]');
+      if (pinBtn) {
+        evt.stopPropagation();
+        const item = this.dock.getItems().find((i) => i.id === pinBtn.dataset.imgPinId);
+        if (item) this.openEditPinPopover(item);
+        return;
+      }
+
       const btn = evt.target.closest('button');
       if (!btn) return;
+      if (btn.dataset.imgMode) {
+        this.setMode(btn.dataset.imgMode);
+        return;
+      }
       const action = btn.dataset.action;
       if (action === 'zoom-in') this.setZoom(this.zoom * 1.25);
       else if (action === 'zoom-out') this.setZoom(this.zoom / 1.25);
@@ -179,7 +269,14 @@ class ImageViewer {
         this.els.checkerBtn.setAttribute('aria-pressed', String(this.checkerboard));
       } else if (action === 'annotate') {
         this.openAnnotation();
+      } else if (action === 'cancel-pin') {
+        this.hidePinPopover();
       }
+    });
+
+    this.els.pinPopover.addEventListener('submit', (evt) => {
+      evt.preventDefault();
+      this.commitPinPopover();
     });
 
     const onImageReady = () => {
@@ -190,6 +287,7 @@ class ImageViewer {
       this.els.dimChip.textContent = `${nw}×${nh}${sizeText}`;
       this.fitToStage();
       this.els.img.classList.remove('is-loading');
+      this.renderPinsOverlay();
     };
 
     this.els.img.addEventListener('load', () => {
@@ -212,6 +310,24 @@ class ImageViewer {
 
     this.els.stage.addEventListener('pointerdown', (evt) => {
       if (evt.button !== 0) return;
+      if (evt.target.closest('.inline-popover, [data-img-pin-id]')) return;
+
+      if (this.mode === 'pin') {
+        const imgRect = this.els.img.getBoundingClientRect();
+        if (
+          evt.clientX >= imgRect.left &&
+          evt.clientX <= imgRect.right &&
+          evt.clientY >= imgRect.top &&
+          evt.clientY <= imgRect.bottom
+        ) {
+          evt.preventDefault();
+          const nx = Math.min(1, Math.max(0, (evt.clientX - imgRect.left) / Math.max(1, imgRect.width)));
+          const ny = Math.min(1, Math.max(0, (evt.clientY - imgRect.top) / Math.max(1, imgRect.height)));
+          this.openCreatePinPopover(nx, ny, evt.clientX, evt.clientY);
+        }
+        return;
+      }
+
       evt.preventDefault();
       this.dragging = true;
       this.els.stage.classList.add('is-panning');
@@ -221,6 +337,159 @@ class ImageViewer {
     window.addEventListener('pointermove', this._onWindowMove);
     window.addEventListener('pointerup', this._onWindowUp);
     window.addEventListener('resize', this._onResize);
+  }
+
+  setMode(mode) {
+    this.mode = mode === 'pin' ? 'pin' : 'view';
+    this.els.stage.classList.toggle('is-pin-mode', this.mode === 'pin');
+    this.els.modeSeg.querySelectorAll('[data-img-mode]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.imgMode === this.mode);
+    });
+    syncSegmentedIndicator(this.els.modeSeg, '.active');
+    if (this.mode !== 'pin') this.hidePinPopover();
+  }
+
+  openCreatePinPopover(nx, ny, clientX, clientY) {
+    const nextIdx = this.dock.getItems().length + 1;
+    this.pendingPin = { mode: 'create', nx: Number(nx.toFixed(4)), ny: Number(ny.toFixed(4)), index: nextIdx };
+    this.showPinPopoverAt(clientX, clientY, nextIdx, '');
+  }
+
+  openEditPinPopover(item) {
+    const s = item.shape || item;
+    const imgRect = this.els.img.getBoundingClientRect();
+    const cx = imgRect.left + (s.x || 0) * imgRect.width;
+    const cy = imgRect.top + (s.y || 0) * imgRect.height;
+    this.pendingPin = { mode: 'edit', editId: item.id, nx: s.x, ny: s.y, index: item.index };
+    this.showPinPopoverAt(cx, cy, item.index, s.label || '');
+  }
+
+  showPinPopoverAt(clientX, clientY, badgeNum, initialText) {
+    const stageRect = this.els.stage.getBoundingClientRect();
+    const pop = this.els.pinPopover;
+    this.els.pinBadge.textContent = String(badgeNum);
+    this.els.pinBadge.style.background = '#ef4444';
+    this.els.pinInput.value = initialText;
+    pop.classList.remove('hidden');
+
+    const localX = clientX - stageRect.left;
+    const localY = clientY - stageRect.top;
+    const maxL = Math.max(8, stageRect.width - 300);
+    const maxT = Math.max(8, stageRect.height - 48);
+    pop.style.left = `${Math.min(maxL, Math.max(8, localX + 14))}px`;
+    pop.style.top = `${Math.min(maxT, Math.max(8, localY - 18))}px`;
+    setTimeout(() => {
+      this.els.pinInput.focus();
+      this.els.pinInput.select();
+    }, 10);
+  }
+
+  hidePinPopover() {
+    this.pendingPin = null;
+    this.els.pinPopover.classList.add('hidden');
+  }
+
+  commitPinPopover() {
+    if (!this.pendingPin) return;
+    const label = this.els.pinInput.value.trim();
+    if (!label) {
+      this.onToast?.('请填写钉标批注说明', 'info');
+      this.els.pinInput.focus();
+      return;
+    }
+    const { mode, editId, nx, ny } = this.pendingPin;
+    const nw = this.els.img.naturalWidth || 0;
+    const nh = this.els.img.naturalHeight || 0;
+    const pxSuffix = nw && nh ? ` (${Math.round(nx * nw)}px, ${Math.round(ny * nh)}px)` : '';
+
+    const shape = {
+      type: 'pin',
+      color: '#ef4444',
+      x: nx,
+      y: ny,
+      label,
+    };
+
+    if (mode === 'edit' && editId) {
+      this.dock.updateItem(editId, {
+        shape,
+        targetSummary: `钉标${pxSuffix}`,
+      });
+    } else {
+      this.dock.addItem({
+        shape,
+        targetSummary: `钉标${pxSuffix}`,
+      });
+    }
+    this.hidePinPopover();
+    this.renderPinsOverlay();
+  }
+
+  renderPinsOverlay() {
+    if (!this.els?.pinsLayer || !this.dock) return;
+    const items = this.dock.getItems();
+    const invScale = this.zoom && this.zoom !== 1 ? 1 / this.zoom : 1;
+    this.els.pinsLayer.innerHTML = items
+      .map((item) => {
+        const s = item.shape || item;
+        const isHi = this.highlightedPinId === item.id;
+        return `<button
+          type="button"
+          class="wa-pin-badge${isHi ? ' is-highlighted' : ''}"
+          data-img-pin-id="${escapeHtml(item.id)}"
+          title="${escapeHtml(`#${item.index} ${s.label || ''}`)}"
+          style="left:${(s.x || 0) * 100}%;top:${(s.y || 0) * 100}%;--pin-color:${escapeHtml(
+            s.color || '#ef4444'
+          )};transform:translate(-50%,-50%) scale(${invScale})"
+        >${item.index}</button>`;
+      })
+      .join('');
+  }
+
+  renderBakedPinImages(items) {
+    const img = this.els.img;
+    if (!img || !img.complete || !img.naturalWidth) return null;
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    const rawCanvas = document.createElement('canvas');
+    rawCanvas.width = w;
+    rawCanvas.height = h;
+    rawCanvas.getContext('2d').drawImage(img, 0, 0, w, h);
+    const rawDataUrl = rawCanvas.toDataURL('image/png');
+
+    const annCanvas = document.createElement('canvas');
+    annCanvas.width = w;
+    annCanvas.height = h;
+    const ctx = annCanvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, w, h);
+
+    const baseScale = Math.max(1, Math.min(w, h) / 760);
+    for (const item of items) {
+      const s = item.shape || item;
+      const px = (s.x || 0) * w;
+      const py = (s.y || 0) * h;
+      const r = Math.max(14, 15 * baseScale);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fillStyle = s.color || '#ef4444';
+      ctx.fill();
+      ctx.lineWidth = Math.max(2, 2.5 * baseScale);
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `700 ${Math.round(r * 1.15)}px -apple-system, BlinkMacSystemFont, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(item.index), px, py + 0.5);
+      ctx.restore();
+    }
+
+    return {
+      annotatedImageBase64: stripDataUrlPrefix(annCanvas.toDataURL('image/png')),
+      rawImageBase64: stripDataUrlPrefix(rawDataUrl),
+    };
   }
 
   handleDragMove(evt) {
@@ -252,10 +521,11 @@ class ImageViewer {
     this.zoom = Math.min(8, Math.max(0.1, next));
     this.els.zoomChip.textContent = `${Math.round(this.zoom * 100)}%`;
     this.applyTransform();
+    this.renderPinsOverlay();
   }
 
   applyTransform() {
-    this.els.img.style.transform = `translate3d(${this.panX}px, ${this.panY}px, 0) scale(${this.zoom})`;
+    this.els.canvasWrap.style.transform = `translate3d(${this.panX}px, ${this.panY}px, 0) scale(${this.zoom})`;
   }
 
   openAnnotation() {
@@ -290,14 +560,24 @@ class ImageViewer {
 }
 
 class VideoViewer {
-  constructor(container, { artifact, onAnnotate, onToast }) {
+  constructor(container, { task = null, artifact, userUploads = [], onAnnotate, onFeedbackSubmitted, onToast }) {
     this.container = container;
+    this.task = task;
     this.artifact = artifact;
+    this.userUploads = userUploads;
     this.onAnnotate = onAnnotate;
+    this.onFeedbackSubmitted = onFeedbackSubmitted;
     this.onToast = onToast;
 
     this.render();
+    this.initTimelineAnnotator();
     this.bindEvents();
+  }
+
+  setTaskContext({ task, userUploads }) {
+    if (task) this.task = task;
+    if (Array.isArray(userUploads)) this.userUploads = userUploads;
+    this.dock?.setTaskContext({ task: this.task, userUploads: this.userUploads });
   }
 
   render() {
@@ -308,7 +588,7 @@ class VideoViewer {
       <div class="viewer-shell video-viewer">
         <div class="viewer-toolbar">
           <div class="toolbar-group">
-            <span class="meta-chip subtle">流式播放 (HTTP 206)</span>
+            <span class="meta-chip subtle">时间轴批注 (HTTP 206)</span>
             <span class="meta-chip mono tabular" data-el="time-chip">00:00.0</span>
             ${
               this.artifact.sizeBytes > 0
@@ -318,7 +598,8 @@ class VideoViewer {
           </div>
           <div class="toolbar-group">
             <a class="btn btn-sm btn-secondary" href="${downloadHref}" download>下载原文件</a>
-            <button type="button" class="btn btn-sm btn-primary" data-action="capture-frame">截取当前帧并批注</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-action="capture-frame" data-tip="截取当前帧并用画笔/箭头圈选画面局部">截取帧画图</button>
+            <button type="button" class="btn btn-sm btn-primary" data-action="mark-timestamp" data-tip="在当前播放时间点打标批注（快捷键 M）">标记当前时间点</button>
           </div>
         </div>
         <div class="video-stage">
@@ -331,6 +612,8 @@ class VideoViewer {
             src="${src}"
           ></video>
         </div>
+        <div class="vt-slot" data-el="vt-slot"></div>
+        <div class="dock-slot hidden" data-el="dock-slot"></div>
       </div>
     `;
 
@@ -338,7 +621,41 @@ class VideoViewer {
       root: this.container.firstElementChild,
       video: this.container.querySelector('[data-el="video"]'),
       timeChip: this.container.querySelector('[data-el="time-chip"]'),
+      vtSlot: this.container.querySelector('[data-el="vt-slot"]'),
+      dockSlot: this.container.querySelector('[data-el="dock-slot"]'),
     };
+  }
+
+  initTimelineAnnotator() {
+    this.dock = new AnnotationDraftDock(this.els.dockSlot, {
+      task: this.task,
+      artifact: this.artifact,
+      annotationMode: 'video_timeline',
+      userUploads: this.userUploads,
+      getContextNote: () => {
+        const dur = Number(this.els.video?.duration) || 0;
+        const dim =
+          this.els.video?.videoWidth && this.els.video?.videoHeight
+            ? ` · ${this.els.video.videoWidth}×${this.els.video.videoHeight}`
+            : '';
+        return dur > 0 ? `视频总长 ${formatTimecode(dur)}${dim}` : this.artifact.title;
+      },
+      onHighlightItem: (item) => this.timeline?.highlightDraftItem(item),
+      onFocusItem: (item) => this.timeline?.focusDraftItem(item),
+      onChange: () => this.timeline?.renderTrack(),
+      onSubmitted: (res) => {
+        this.timeline?.renderTrack();
+        this.onFeedbackSubmitted?.(res);
+      },
+      onToast: (msg, tone) => this.onToast?.(msg, tone),
+    });
+
+    this.timeline = new VideoTimelineAnnotator({
+      videoEl: this.els.video,
+      mountEl: this.els.vtSlot,
+      dock: this.dock,
+      onToast: (msg, tone) => this.onToast?.(msg, tone),
+    });
   }
 
   bindEvents() {
@@ -349,9 +666,17 @@ class VideoViewer {
 
     this.els.root.addEventListener('click', (evt) => {
       const btn = evt.target.closest('button');
-      if (!btn || btn.dataset.action !== 'capture-frame') return;
-      this.captureCurrentFrame();
+      if (!btn) return;
+      if (btn.dataset.action === 'capture-frame') {
+        this.captureCurrentFrame();
+      } else if (btn.dataset.action === 'mark-timestamp') {
+        this.timeline?.openPointComposer(this.els.video.currentTime || 0);
+      }
     });
+  }
+
+  focusAnnotation(ann) {
+    this.timeline?.focusSubmittedAnnotation(ann);
   }
 
   captureCurrentFrame() {
@@ -378,6 +703,7 @@ class VideoViewer {
   }
 
   destroy() {
+    this.timeline?.destroy();
     if (this.els?.video) {
       this.els.video.pause();
       this.els.video.removeAttribute('src');
@@ -387,19 +713,31 @@ class VideoViewer {
 }
 
 class MarkdownViewer {
-  constructor(container, { artifact, onAnnotate, onToast }) {
+  constructor(container, { task = null, artifact, userUploads = [], onAnnotate, onFeedbackSubmitted, onToast }) {
     this.container = container;
+    this.task = task;
     this.artifact = artifact;
+    this.userUploads = userUploads;
     this.onAnnotate = onAnnotate;
+    this.onFeedbackSubmitted = onFeedbackSubmitted;
     this.onToast = onToast;
     this.mode = 'rendered';
     this.rawText = '';
     this.destroyed = false;
     this.stopLoader = null;
+    this.textAnnotator = null;
+    this.codeAnnotator = null;
 
     this.render();
+    this.initDock();
     this.bindEvents();
     this.loadContent();
+  }
+
+  setTaskContext({ task, userUploads }) {
+    if (task) this.task = task;
+    if (Array.isArray(userUploads)) this.userUploads = userUploads;
+    this.dock?.setTaskContext({ task: this.task, userUploads: this.userUploads });
   }
 
   render() {
@@ -411,8 +749,9 @@ class MarkdownViewer {
           <div class="toolbar-group">
             <div class="segmented" data-el="md-seg" role="group" aria-label="Markdown 视图模式">
               <button type="button" class="seg-btn is-active" data-mode="rendered" data-label="渲染视图">渲染视图</button>
-              <button type="button" class="seg-btn" data-mode="source" data-label="源码视图">源码视图</button>
+              <button type="button" class="seg-btn" data-mode="source" data-label="源码行批注">源码行批注</button>
             </div>
+            <span class="meta-chip subtle" data-el="md-hint">选中任意文本即可划线批注 · 自动映射章节与源码行号</span>
             ${
               this.artifact.sizeBytes > 0
                 ? `<span class="meta-chip subtle mono tabular">${formatBytes(this.artifact.sizeBytes)}</span>`
@@ -421,7 +760,7 @@ class MarkdownViewer {
           </div>
           <div class="toolbar-group">
             <a class="btn btn-sm btn-secondary" href="${downloadHref}" download>下载原文件</a>
-            <button type="button" class="btn btn-sm btn-primary" data-action="snapshot">截图并批注</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-action="snapshot" data-tip="仅在需要视觉画图批注排版时使用">截图画图</button>
           </div>
         </div>
         <div class="markdown-stage" data-el="stage">
@@ -430,6 +769,7 @@ class MarkdownViewer {
             <div class="empty-desc">正在加载 Markdown 文档…</div>
           </div>
         </div>
+        <div class="dock-slot hidden" data-el="dock-slot"></div>
       </div>
     `;
 
@@ -437,11 +777,67 @@ class MarkdownViewer {
       root: this.container.firstElementChild,
       stage: this.container.querySelector('[data-el="stage"]'),
       seg: this.container.querySelector('[data-el="md-seg"]'),
+      hint: this.container.querySelector('[data-el="md-hint"]'),
       loader: this.container.querySelector('[data-el="md-loader"]'),
+      dockSlot: this.container.querySelector('[data-el="dock-slot"]'),
       snapshotBtn: this.container.querySelector('[data-action="snapshot"]'),
     };
     this.stopLoader = mountCurveLoader(this.els.loader, { size: 26, state: 'working' });
     requestAnimationFrame(() => syncSegmentedIndicator(this.els.seg, '.is-active'));
+  }
+
+  initDock() {
+    this.dock = new AnnotationDraftDock(this.els.dockSlot, {
+      task: this.task,
+      artifact: this.artifact,
+      annotationMode: 'text_highlight',
+      userUploads: this.userUploads,
+      getContextNote: () =>
+        `Markdown 文档 · ${this.artifact.filename || this.artifact.title}（${
+          this.mode === 'rendered' ? '划线批注' : '源码行批注'
+        }）`,
+      onHighlightItem: (item) => {
+        this.textAnnotator?.highlightDraftItem(item);
+        this.codeAnnotator?.highlightDraftItem(item);
+      },
+      onFocusItem: (item) => {
+        if (!item) return;
+        const s = item.shape || item;
+        if (s.type === 'code_line' && this.mode !== 'source') {
+          this.switchMode('source');
+          setTimeout(() => this.codeAnnotator?.focusDraftItem(item), 40);
+        } else if (s.type === 'text_highlight' && this.mode !== 'rendered') {
+          this.switchMode('rendered');
+          setTimeout(() => this.textAnnotator?.focusDraftItem(item), 40);
+        } else {
+          this.textAnnotator?.focusDraftItem(item);
+          this.codeAnnotator?.focusDraftItem(item);
+        }
+      },
+      onChange: () => {
+        this.textAnnotator?.reapplyAllMarks();
+        this.codeAnnotator?.render();
+      },
+      onSubmitted: (res) => {
+        this.textAnnotator?.reapplyAllMarks();
+        this.codeAnnotator?.render();
+        this.onFeedbackSubmitted?.(res);
+      },
+      onToast: (msg, tone) => this.onToast?.(msg, tone),
+    });
+  }
+
+  switchMode(nextMode) {
+    this.mode = nextMode === 'source' ? 'source' : 'rendered';
+    this.els.seg.querySelectorAll('[data-mode]').forEach((el) => {
+      el.classList.toggle('is-active', el.dataset.mode === this.mode);
+    });
+    syncSegmentedIndicator(this.els.seg, '.is-active');
+    this.els.hint.textContent =
+      this.mode === 'rendered'
+        ? '选中任意文本即可划线批注 · 自动映射章节与源码行号'
+        : '点击行号或 Shift+点击选择多行区间 · 支持建议替换文案';
+    this.renderBody();
   }
 
   bindEvents() {
@@ -459,12 +855,7 @@ class MarkdownViewer {
       const btn = evt.target.closest('button');
       if (!btn) return;
       if (btn.dataset.mode) {
-        this.mode = btn.dataset.mode;
-        this.els.seg.querySelectorAll('[data-mode]').forEach((el) => {
-          el.classList.toggle('is-active', el.dataset.mode === this.mode);
-        });
-        syncSegmentedIndicator(this.els.seg, '.is-active');
-        this.renderBody();
+        this.switchMode(btn.dataset.mode);
       } else if (btn.dataset.action === 'snapshot') {
         this.captureSnapshot();
       }
@@ -489,15 +880,48 @@ class MarkdownViewer {
     }
   }
 
+  destroySubAnnotators() {
+    this.textAnnotator?.destroy();
+    this.textAnnotator = null;
+    this.codeAnnotator?.destroy();
+    this.codeAnnotator = null;
+  }
+
   renderBody() {
+    this.destroySubAnnotators();
     if (this.mode === 'source') {
-      this.els.stage.innerHTML = `<pre class="markdown-raw mono" data-el="capture-target">${escapeHtml(
-        this.rawText
-      )}</pre>`;
+      this.els.stage.innerHTML = '<div class="markdown-source-host" data-el="source-host"></div>';
+      const host = this.els.stage.querySelector('[data-el="source-host"]');
+      this.codeAnnotator = new CodeLineAnnotator({
+        container: host,
+        rawText: this.rawText,
+        filePath: this.artifact.filename || this.artifact.title || 'document.md',
+        dock: this.dock,
+        onToast: (msg, tone) => this.onToast?.(msg, tone),
+      });
     } else {
       this.els.stage.innerHTML = `<article class="markdown-body" data-el="capture-target">${renderMarkdown(
         this.rawText
       )}</article>`;
+      const article = this.els.stage.querySelector('.markdown-body');
+      this.textAnnotator = new TextHighlightAnnotator({
+        rootEl: article,
+        rawText: this.rawText,
+        filePath: this.artifact.filename || this.artifact.title || 'document.md',
+        dock: this.dock,
+        onToast: (msg, tone) => this.onToast?.(msg, tone),
+      });
+    }
+  }
+
+  focusAnnotation(ann) {
+    if (!ann) return;
+    if (ann.type === 'code_line') {
+      if (this.mode !== 'source') this.switchMode('source');
+      setTimeout(() => this.codeAnnotator?.focusSubmittedAnnotation(ann), 60);
+    } else if (ann.type === 'text_highlight') {
+      if (this.mode !== 'rendered') this.switchMode('rendered');
+      setTimeout(() => this.textAnnotator?.focusSubmittedAnnotation(ann), 60);
     }
   }
 
@@ -532,21 +956,178 @@ class MarkdownViewer {
 
   destroy() {
     this.destroyed = true;
+    this.destroySubAnnotators();
     this.stopLoader?.();
   }
 }
 
 class FileViewer {
-  constructor(container, { artifact, onToast }) {
+  constructor(container, { task = null, artifact, userUploads = [], onFeedbackSubmitted, onToast }) {
     this.container = container;
+    this.task = task;
     this.artifact = artifact;
+    this.userUploads = userUploads;
+    this.onFeedbackSubmitted = onFeedbackSubmitted;
     this.onToast = onToast;
     this.destroyed = false;
-    this.render();
-    this.loadPreviewIfText();
+    this.codeAnnotator = null;
+    this.pdfAnnotator = null;
+    this.dock = null;
+
+    if (isPdfArtifact(this.artifact)) {
+      this.renderPdfView();
+    } else if (isTextPreviewableArtifact(this.artifact)) {
+      this.renderCodeTextView();
+      this.loadCodeTextContent();
+    } else {
+      this.renderBinaryCardView();
+    }
   }
 
-  render() {
+  setTaskContext({ task, userUploads }) {
+    if (task) this.task = task;
+    if (Array.isArray(userUploads)) this.userUploads = userUploads;
+    this.dock?.setTaskContext({ task: this.task, userUploads: this.userUploads });
+  }
+
+  renderCodeTextView() {
+    const art = this.artifact;
+    const downloadHref = artifactContentUrl(art.id, { download: true });
+    const localPath = art.storagePath || art.metadata?.originalPath || '';
+
+    this.container.innerHTML = `
+      <div class="viewer-shell file-code-viewer">
+        <div class="viewer-toolbar">
+          <div class="toolbar-group">
+            <span class="meta-chip mono">${escapeHtml(art.filename || art.title)}</span>
+            <span class="meta-chip subtle">点击行号或划选代码即可行级批注 · Shift+点击多行</span>
+            ${art.sizeBytes > 0 ? `<span class="meta-chip subtle mono tabular">${formatBytes(art.sizeBytes)}</span>` : ''}
+          </div>
+          <div class="toolbar-group">
+            ${
+              localPath
+                ? `<button type="button" class="btn btn-xs btn-ghost mono" data-copy-path="${escapeHtml(localPath)}" data-tip="点击复制本地路径">复制路径</button>`
+                : ''
+            }
+            <a class="btn btn-sm btn-secondary" href="${downloadHref}" download>下载原文件</a>
+          </div>
+        </div>
+        <div class="code-viewer-stage" data-el="code-stage">
+          <div class="empty-state">
+            <div class="empty-desc">正在加载文本内容…</div>
+          </div>
+        </div>
+        <div class="dock-slot hidden" data-el="dock-slot"></div>
+      </div>
+    `;
+
+    this.els = {
+      codeStage: this.container.querySelector('[data-el="code-stage"]'),
+      dockSlot: this.container.querySelector('[data-el="dock-slot"]'),
+    };
+
+    this.dock = new AnnotationDraftDock(this.els.dockSlot, {
+      task: this.task,
+      artifact: this.artifact,
+      annotationMode: 'code_line',
+      userUploads: this.userUploads,
+      getContextNote: () => `代码 / 文本文件 · ${this.artifact.filename || this.artifact.title}`,
+      onHighlightItem: (item) => this.codeAnnotator?.highlightDraftItem(item),
+      onFocusItem: (item) => this.codeAnnotator?.focusDraftItem(item),
+      onChange: () => this.codeAnnotator?.render(),
+      onSubmitted: (res) => {
+        this.codeAnnotator?.render();
+        this.onFeedbackSubmitted?.(res);
+      },
+      onToast: (msg, tone) => this.onToast?.(msg, tone),
+    });
+
+    const copyBtn = this.container.querySelector('[data-copy-path]');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', async () => {
+        const ok = await copyToClipboard(copyBtn.dataset.copyPath);
+        this.onToast?.(ok ? '已复制本地文件路径' : '复制失败', ok ? 'success' : 'error');
+      });
+    }
+  }
+
+  async loadCodeTextContent() {
+    try {
+      const content = await fetchArtifactText(this.artifact.id);
+      if (this.destroyed) return;
+      this.codeAnnotator = new CodeLineAnnotator({
+        container: this.els.codeStage,
+        rawText: content,
+        filePath: this.artifact.filename || this.artifact.title || 'file.txt',
+        dock: this.dock,
+        onToast: (msg, tone) => this.onToast?.(msg, tone),
+      });
+    } catch (err) {
+      if (this.destroyed) return;
+      this.els.codeStage.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-title">读取文本失败</div>
+          <div class="empty-desc">${escapeHtml(err.message)}</div>
+        </div>
+      `;
+    }
+  }
+
+  renderPdfView() {
+    const art = this.artifact;
+    const pdfUrl = artifactContentUrl(art.id);
+    const downloadHref = artifactContentUrl(art.id, { download: true });
+
+    this.container.innerHTML = `
+      <div class="viewer-shell pdf-viewer">
+        <div class="viewer-toolbar">
+          <div class="toolbar-group">
+            <span class="meta-chip mono">${escapeHtml(art.filename || art.title)}</span>
+            <span class="meta-chip subtle">PDF 嵌入式预览 · 支持页码与引文批注</span>
+            ${art.sizeBytes > 0 ? `<span class="meta-chip subtle mono tabular">${formatBytes(art.sizeBytes)}</span>` : ''}
+          </div>
+          <div class="toolbar-group">
+            <a class="btn btn-sm btn-secondary" href="${downloadHref}" download>下载 PDF</a>
+          </div>
+        </div>
+        <div class="pdf-bar-slot" data-el="pdf-bar"></div>
+        <div class="pdf-stage">
+          <iframe class="pdf-iframe" data-el="pdf-iframe" data-base-src="${pdfUrl}" src="${pdfUrl}" title="${escapeHtml(art.title)}"></iframe>
+        </div>
+        <div class="dock-slot hidden" data-el="dock-slot"></div>
+      </div>
+    `;
+
+    this.els = {
+      pdfBar: this.container.querySelector('[data-el="pdf-bar"]'),
+      pdfIframe: this.container.querySelector('[data-el="pdf-iframe"]'),
+      dockSlot: this.container.querySelector('[data-el="dock-slot"]'),
+    };
+
+    this.dock = new AnnotationDraftDock(this.els.dockSlot, {
+      task: this.task,
+      artifact: this.artifact,
+      annotationMode: 'pdf_page',
+      userUploads: this.userUploads,
+      getContextNote: () => `PDF 文档 · ${this.artifact.filename || this.artifact.title}`,
+      onFocusItem: (item) => {
+        const p = item?.shape?.textAnchor?.pageNumber;
+        if (p) this.pdfAnnotator?.jumpToPage(p);
+      },
+      onSubmitted: (res) => this.onFeedbackSubmitted?.(res),
+      onToast: (msg, tone) => this.onToast?.(msg, tone),
+    });
+
+    this.pdfAnnotator = new PdfPageAnnotator({
+      barEl: this.els.pdfBar,
+      iframeEl: this.els.pdfIframe,
+      filePath: art.filename || art.title,
+      dock: this.dock,
+      onToast: (msg, tone) => this.onToast?.(msg, tone),
+    });
+  }
+
+  renderBinaryCardView() {
     const art = this.artifact;
     const downloadHref = artifactContentUrl(art.id, { download: true });
     const isUser = art.source === 'user';
@@ -582,14 +1163,6 @@ class FileViewer {
             </div>
             <a class="btn btn-primary" href="${downloadHref}" download>下载原文件</a>
           </div>
-
-          <div class="file-text-preview hidden" data-el="text-preview">
-            <div class="file-text-head">
-              <span>文本预览（&lt; 128 KB）· </span>
-              <span class="mono">${escapeHtml(art.filename || art.title)}</span>
-            </div>
-            <pre class="file-text-body mono" data-el="text-body"></pre>
-          </div>
         </div>
       </div>
     `;
@@ -603,24 +1176,18 @@ class FileViewer {
     }
   }
 
-  async loadPreviewIfText() {
-    if (!isTextPreviewableArtifact(this.artifact)) return;
-    try {
-      const content = await fetchArtifactText(this.artifact.id);
-      if (this.destroyed) return;
-      const box = this.container.querySelector('[data-el="text-preview"]');
-      const body = this.container.querySelector('[data-el="text-body"]');
-      if (box && body) {
-        body.textContent = content;
-        box.classList.remove('hidden');
-      }
-    } catch {
-      // non-fatal
+  focusAnnotation(ann) {
+    if (!ann) return;
+    if (ann.type === 'code_line') {
+      this.codeAnnotator?.focusSubmittedAnnotation(ann);
+    } else if (ann.type === 'pdf_page' && ann.textAnchor?.pageNumber) {
+      this.pdfAnnotator?.jumpToPage(ann.textAnchor.pageNumber);
     }
   }
 
   destroy() {
     this.destroyed = true;
+    this.codeAnnotator?.destroy();
   }
 }
 
@@ -1140,6 +1707,17 @@ class MomusApp {
         const fbId = thumb.dataset.lightboxFeedback;
         const fb = this.state.detail?.feedback?.find((f) => f.id === fbId);
         if (fb) this.openLightbox(fb);
+        return;
+      }
+
+      const focusAnnBtn = evt.target.closest('[data-focus-fb]');
+      if (focusAnnBtn) {
+        const fb = this.state.detail?.feedback?.find((f) => f.id === focusAnnBtn.dataset.focusFb);
+        const idx = Number(focusAnnBtn.dataset.focusAnnIdx);
+        const ann = fb?.annotations?.[idx];
+        if (fb && ann) {
+          this.jumpToFeedbackAnnotation(fb, ann);
+        }
         return;
       }
 
@@ -1782,12 +2360,16 @@ class MomusApp {
       return;
     }
 
+    const detail = this.state.detail;
+    const userUploads = (detail?.artifacts || []).filter((a) => a.source === 'user');
+
     if (
       keepIfSame &&
       this.mountedArtifactId === artifact.id &&
       this.mountedArtifactKind === artifact.kind &&
       this.currentViewer
     ) {
+      this.currentViewer.setTaskContext?.({ task: detail?.task, userUploads });
       return;
     }
 
@@ -1796,10 +2378,18 @@ class MomusApp {
     this.mountedArtifactKind = artifact.kind;
 
     const callbacks = {
+      task: detail?.task || null,
       artifact,
+      userUploads,
       onToast: (msg, tone) => this.showToast(msg, tone),
       onAnnotate: ({ imageDataUrl, artifact: targetArt, contextNote }) => {
         this.openAnnotationStudio({ imageDataUrl, artifact: targetArt, contextNote });
+      },
+      onFeedbackSubmitted: () => {
+        if (this.state.activeTaskId) {
+          this.loadTaskDetail(this.state.activeTaskId, { silent: true, keepViewerIfSame: true });
+          this.loadTasks();
+        }
       },
     };
 
@@ -1815,6 +2405,17 @@ class MomusApp {
       this.currentViewer = new MarkdownViewer(this.els.stageContainer, callbacks);
     } else {
       this.currentViewer = new FileViewer(this.els.stageContainer, callbacks);
+    }
+  }
+
+  jumpToFeedbackAnnotation(fb, ann) {
+    if (fb.artifactId && fb.artifactId !== this.state.selectedArtifactId) {
+      this.jumpToArtifact(fb.artifactId);
+      setTimeout(() => {
+        this.currentViewer?.focusAnnotation?.(ann);
+      }, 360);
+    } else {
+      this.currentViewer?.focusAnnotation?.(ann);
     }
   }
 
@@ -2084,16 +2685,116 @@ class MomusApp {
         <div class="empty-state is-compact">
           ${renderFeedbackEmptyIcon()}
           <div class="empty-title">尚无验收反馈</div>
-          <div class="empty-desc">在画面上方点击「截图并批注」，或点击右上角「文字反馈」记录意见；等待中的 momus wait 会实时收到反馈。</div>
+          <div class="empty-desc">网页支持元素点选/划词批注，文档与代码支持划线/行级批注，视频支持时间轴打标，图片支持钉标与画笔工作室；等待中的 momus wait 会实时收到反馈。</div>
         </div>
       `;
       return;
     }
 
+    const renderAnnotationRow = (fb, a, idx) => {
+      const tag = a.type === 'pin' && a.index != null ? `P${a.index}` : `#${a.index ?? idx + 1}`;
+      const catMeta = a.category ? ANNOTATION_CATEGORY_META[a.category] : null;
+      const typeMeta = ANNOTATION_TYPE_META[a.type] || { short: a.type };
+      const dotColor = a.color || catMeta?.color || '#ef4444';
+
+      const isJumpable = [
+        'web_element',
+        'web_elements',
+        'web_text',
+        'web_area',
+        'text_highlight',
+        'code_line',
+        'video_timestamp',
+        'pdf_page',
+      ].includes(a.type);
+
+      let targetTitle = '';
+      let subMeta = '';
+      if (a.type === 'web_element' || a.type === 'web_elements') {
+        targetTitle = a.element?.displayName || a.element?.cssSelector || '页面元素';
+        const parts = [];
+        if (Array.isArray(a.element?.componentStack) && a.element.componentStack.length) {
+          parts.push(`<${a.element.componentStack[a.element.componentStack.length - 1]}>`);
+        }
+        if (a.element?.cssSelector && a.element.cssSelector !== targetTitle) {
+          parts.push(middleTruncate(a.element.cssSelector, 30, 8));
+        }
+        subMeta = parts.join(' · ');
+      } else if (a.type === 'web_text' || a.type === 'text_highlight') {
+        const q = a.textAnchor?.quote || '';
+        targetTitle = q ? `“${middleTruncate(q, 32, 8)}”` : typeMeta.short;
+        const parts = [];
+        if (a.textAnchor?.headingPath) parts.push(middleTruncate(a.textAnchor.headingPath, 20, 6));
+        if (a.textAnchor?.startLine != null) {
+          parts.push(
+            a.textAnchor.endLine && a.textAnchor.endLine > a.textAnchor.startLine
+              ? `L${a.textAnchor.startLine}–${a.textAnchor.endLine}`
+              : `L${a.textAnchor.startLine}`
+          );
+        }
+        if (a.element?.cssSelector) parts.push(middleTruncate(a.element.cssSelector, 24, 6));
+        subMeta = parts.join(' · ');
+      } else if (a.type === 'web_area') {
+        const r = a.element?.rectPx;
+        targetTitle = Array.isArray(r) && r.length >= 4 ? `选区 ${r[2]}×${r[3]}px` : '网页区域';
+        const count = a.element?.containedSelectors?.length || 0;
+        if (count > 0) subMeta = `覆盖 ${count} 个元素`;
+      } else if (a.type === 'code_line') {
+        const ta = a.textAnchor;
+        targetTitle =
+          ta?.startLine != null
+            ? ta.endLine && ta.endLine > ta.startLine
+              ? `L${ta.startLine}–L${ta.endLine}`
+              : `L${ta.startLine}`
+            : '代码行';
+        if (ta?.suggestedReplacement) subMeta = '含建议替换代码';
+      } else if (a.type === 'video_timestamp') {
+        targetTitle = a.timeAnchor?.formatted || (a.timeAnchor ? formatTimecode(a.timeAnchor.startSeconds) : '时间点');
+      } else if (a.type === 'pdf_page') {
+        targetTitle = a.textAnchor?.pageNumber != null ? `第 ${a.textAnchor.pageNumber} 页` : 'PDF 页面';
+        if (a.textAnchor?.quote) subMeta = `“${middleTruncate(a.textAnchor.quote, 26, 6)}”`;
+      }
+
+      if (!isJumpable) {
+        const note = a.label ? a.label : `[${typeMeta.short}]`;
+        return `<div class="feedback-ann-item">
+          <span class="feedback-ann-dot" style="background:${escapeHtml(dotColor)}">${tag}</span>
+          <span class="feedback-ann-text">${escapeHtml(note)}</span>
+        </div>`;
+      }
+
+      return `<button
+        type="button"
+        class="feedback-ann-card"
+        data-focus-fb="${escapeHtml(fb.id)}"
+        data-focus-ann-idx="${idx}"
+        data-tip="点击定位到原位置"
+      >
+        <span class="feedback-ann-dot" style="background:${escapeHtml(dotColor)}">${tag}</span>
+        <span class="feedback-ann-card-body">
+          <span class="feedback-ann-card-top">
+            <span class="dock-type-pill">${escapeHtml(typeMeta.short)}</span>
+            ${
+              catMeta
+                ? `<span class="dock-cat-pill" style="--cat-color:${escapeHtml(catMeta.color)}">${escapeHtml(
+                    catMeta.label
+                  )}</span>`
+                : ''
+            }
+            <span class="feedback-ann-target mono">${escapeHtml(middleTruncate(targetTitle, 32, 8))}</span>
+          </span>
+          ${a.label ? `<span class="feedback-ann-note">${escapeHtml(a.label)}</span>` : ''}
+          ${subMeta ? `<span class="feedback-ann-sub mono">${escapeHtml(subMeta)}</span>` : ''}
+        </span>
+      </button>`;
+    };
+
     this.els.feedbackList.innerHTML = list
       .map((fb) => {
         const dec = DECISION_META[fb.decision] || { label: fb.decision, tone: 'comment' };
         const del = DELIVERY_META[fb.deliveryState] || { label: fb.deliveryState || '已记录', tone: 'neutral' };
+        const resolvedMode = inferAnnotationMode(fb);
+        const modeMeta = resolvedMode ? ANNOTATION_MODE_META[resolvedMode] : null;
         const targetArt = fb.artifactId ? artifactMap.get(fb.artifactId) : null;
         const anns = Array.isArray(fb.annotations) ? fb.annotations : [];
         const attachedArts = (fb.attachedArtifactIds || [])
@@ -2105,6 +2806,7 @@ class MomusApp {
             <div class="feedback-card-head">
               <div class="feedback-card-head-left">
                 <span class="decision-pill tone-${dec.tone}">${escapeHtml(dec.label)}</span>
+                ${modeMeta ? `<span class="mode-badge tone-${modeMeta.tone}">${escapeHtml(modeMeta.short)}</span>` : ''}
                 <span class="round-tag tabular">第 ${fb.round} 轮</span>
               </div>
               <span class="feedback-time tabular" data-tip="${escapeHtml(formatFullTime(fb.createdAt))}">${formatRelativeTime(
@@ -2151,18 +2853,7 @@ class MomusApp {
             ${
               anns.length > 0
                 ? `<div class="feedback-ann-list">
-                    ${anns
-                      .map((a, idx) => {
-                        const tag = a.type === 'pin' && a.index != null ? `P${a.index}` : `#${idx + 1}`;
-                        const note = a.label ? a.label : `[${a.type}]`;
-                        return `<div class="feedback-ann-item">
-                          <span class="feedback-ann-dot" style="background:${escapeHtml(
-                            a.color || '#ef4444'
-                          )}">${tag}</span>
-                          <span class="feedback-ann-text">${escapeHtml(note)}</span>
-                        </div>`;
-                      })
-                      .join('')}
+                    ${anns.map((a, idx) => renderAnnotationRow(fb, a, idx)).join('')}
                   </div>`
                 : ''
             }
@@ -2193,7 +2884,7 @@ class MomusApp {
                 type="button"
                 class="btn btn-xs btn-ghost"
                 data-copy-feedback="${escapeHtml(fb.id)}"
-                data-tip="复制带本地截图与附件路径的结构化反馈"
+                data-tip="复制带精确定位、截图与附件路径的结构化反馈"
               >${ICONS.copy}<span>复制给 Agent</span></button>
             </div>
           </article>

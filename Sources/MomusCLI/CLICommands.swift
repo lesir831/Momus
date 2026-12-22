@@ -349,7 +349,7 @@ final class CLIRunner {
     }
 
     private func runShow(taskId: String) async throws -> CLIExitCode {
-        let detail = try await client.getTaskDetail(taskId: taskId)
+        let detail = try await client.getTaskDetail(taskId: taskId, acknowledgeFeedback: true)
         if invocation.format == .json {
             CLIRenderer.printJSON(CLIShowOutput(
                 task: detail.task,

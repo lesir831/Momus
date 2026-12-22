@@ -291,6 +291,14 @@ public final class MomusStore: @unchecked Sendable {
             bindText(stmt, 6, now)
             bindText(stmt, 7, taskId)
             try stepDoneLocked(stmt)
+
+            // Advancing to the next round implies the agent has read & addressed prior rounds' feedback
+            _ = try markPendingFeedbackReadLocked(
+                taskId: taskId,
+                upToRound: existing.currentRound,
+                state: .deliveredPull,
+                detail: "Agent 已提交第 \(nextRound) 轮成果"
+            )
             return try getTaskLocked(id: taskId)
         }
     }
@@ -448,12 +456,17 @@ public final class MomusStore: @unchecked Sendable {
             let annJson = String(decoding: try JSONEncoder().encode(annotations), as: UTF8.self)
             let attachedJson = String(decoding: try JSONEncoder().encode(attachedIds), as: UTF8.self)
 
+            let inferredMode = req.annotationMode ?? Self.inferAnnotationMode(
+                annotations: annotations,
+                hasImage: annotatedImagePath != nil
+            )
+
             let sql = """
             INSERT INTO feedback (
                 id, task_id, round, artifact_id, decision, comment, annotations_json,
                 annotated_image_path, raw_image_path, attached_artifact_ids_json,
-                context_note, delivery_state, delivery_detail, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                context_note, annotation_mode, delivery_state, delivery_detail, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
             """
             let stmt = try prepareLocked(sql)
             defer { sqlite3_finalize(stmt) }
@@ -468,9 +481,10 @@ public final class MomusStore: @unchecked Sendable {
             bindOptionalText(stmt, 9, rawImagePath)
             bindText(stmt, 10, attachedJson)
             bindOptionalText(stmt, 11, req.contextNote)
-            bindText(stmt, 12, DeliveryState.pending.rawValue)
-            bindOptionalText(stmt, 13, nil)
-            bindText(stmt, 14, now)
+            bindOptionalText(stmt, 12, inferredMode)
+            bindText(stmt, 13, DeliveryState.pending.rawValue)
+            bindOptionalText(stmt, 14, nil)
+            bindText(stmt, 15, now)
             try stepDoneLocked(stmt)
 
             // Update task status based on decision
@@ -499,6 +513,7 @@ public final class MomusStore: @unchecked Sendable {
                 rawImagePath: rawImagePath,
                 attachedArtifactIds: attachedIds,
                 contextNote: req.contextNote,
+                annotationMode: inferredMode,
                 deliveryState: .pending,
                 deliveryDetail: nil,
                 createdAt: now
@@ -517,6 +532,61 @@ public final class MomusStore: @unchecked Sendable {
             guard sqlite3_changes(db) > 0 else { return nil }
             return try getFeedbackLocked(id: id)
         }
+    }
+
+    @discardableResult
+    public func markPendingFeedbackRead(
+        taskId: String,
+        upToRound: Int? = nil,
+        state: DeliveryState = .deliveredPull,
+        detail: String
+    ) throws -> [FeedbackRecord] {
+        try withLock {
+            try markPendingFeedbackReadLocked(taskId: taskId, upToRound: upToRound, state: state, detail: detail)
+        }
+    }
+
+    private func markPendingFeedbackReadLocked(
+        taskId: String,
+        upToRound: Int?,
+        state: DeliveryState,
+        detail: String
+    ) throws -> [FeedbackRecord] {
+        let selectSQL: String
+        if upToRound != nil {
+            selectSQL = "SELECT id FROM feedback WHERE task_id = ? AND delivery_state = 'pending' AND round <= ?;"
+        } else {
+            selectSQL = "SELECT id FROM feedback WHERE task_id = ? AND delivery_state = 'pending';"
+        }
+        let selStmt = try prepareLocked(selectSQL)
+        defer { sqlite3_finalize(selStmt) }
+        bindText(selStmt, 1, taskId)
+        if let upToRound {
+            sqlite3_bind_int(selStmt, 2, Int32(upToRound))
+        }
+        var pendingIds: [String] = []
+        while sqlite3_step(selStmt) == SQLITE_ROW {
+            pendingIds.append(columnText(selStmt, 0))
+        }
+        guard !pendingIds.isEmpty else { return [] }
+
+        let updSQL: String
+        if upToRound != nil {
+            updSQL = "UPDATE feedback SET delivery_state = ?, delivery_detail = ? WHERE task_id = ? AND delivery_state = 'pending' AND round <= ?;"
+        } else {
+            updSQL = "UPDATE feedback SET delivery_state = ?, delivery_detail = ? WHERE task_id = ? AND delivery_state = 'pending';"
+        }
+        let updStmt = try prepareLocked(updSQL)
+        defer { sqlite3_finalize(updStmt) }
+        bindText(updStmt, 1, state.rawValue)
+        bindText(updStmt, 2, detail)
+        bindText(updStmt, 3, taskId)
+        if let upToRound {
+            sqlite3_bind_int(updStmt, 4, Int32(upToRound))
+        }
+        try stepDoneLocked(updStmt)
+
+        return pendingIds.compactMap { try? getFeedbackLocked(id: $0) }
     }
 
     public func listFeedback(taskId: String) throws -> [FeedbackRecord] {
@@ -644,6 +714,76 @@ public final class MomusStore: @unchecked Sendable {
         return String(cleaned.prefix(120))
     }
 
+    public static func inferAnnotationMode(annotations: [AnnotationShape], hasImage: Bool) -> String? {
+        if annotations.isEmpty {
+            return hasImage ? "screenshot" : nil
+        }
+        let types = Set(annotations.map(\.type))
+        if !types.isDisjoint(with: ["web_element", "web_elements", "web_text", "web_area"]) {
+            return "web_dom"
+        }
+        if types.contains("code_line") {
+            return "code_line"
+        }
+        if types.contains("text_highlight") {
+            return "text_highlight"
+        }
+        if types.contains("video_timestamp") {
+            return "video_timeline"
+        }
+        if types.contains("pdf_page") {
+            return "pdf_page"
+        }
+        return hasImage ? "screenshot" : "canvas"
+    }
+
+    private static func annotationModeLabel(_ mode: String?) -> String? {
+        switch mode {
+        case "web_dom": return "网页元素 / 划词批注"
+        case "text_highlight": return "文本划线批注"
+        case "code_line": return "代码 / 行级批注"
+        case "video_timeline": return "视频时间轴批注"
+        case "pdf_page": return "PDF 页码引文批注"
+        case "image_pin": return "图片钉标批注"
+        case "screenshot": return "截图画布批注"
+        default: return nil
+        }
+    }
+
+    private static func categoryLabel(_ category: String?) -> String? {
+        guard let raw = category?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return nil
+        }
+        switch raw.lowercased() {
+        case "style": return "样式"
+        case "copy": return "文案"
+        case "layout": return "布局"
+        case "interaction": return "交互"
+        case "bug": return "缺陷"
+        case "suggestion": return "建议"
+        case "logic": return "逻辑"
+        default: return raw
+        }
+    }
+
+    private static func formatTimecode(_ seconds: Double) -> String {
+        let s = max(0, seconds)
+        let mins = Int(s) / 60
+        let secs = Int(s) % 60
+        let tenths = Int((s - floor(s)) * 10.0)
+        return String(format: "%02d:%02d.%d", mins, secs, tenths)
+    }
+
+    private static func isRichSemanticAnnotation(_ ann: AnnotationShape) -> Bool {
+        switch ann.type {
+        case "web_element", "web_elements", "web_text", "web_area",
+             "text_highlight", "code_line", "video_timestamp", "pdf_page":
+            return true
+        default:
+            return ann.element != nil || ann.textAnchor != nil || ann.timeAnchor != nil
+        }
+    }
+
     public static func formatPromptSummary(
         task: TaskRecord,
         feedback: FeedbackRecord,
@@ -657,6 +797,11 @@ public final class MomusStore: @unchecked Sendable {
         case .approved: decisionLabel = "验收通过 (approved)"
         case .comment: decisionLabel = "补充评论 (comment)"
         }
+        let resolvedMode = feedback.annotationMode ?? inferAnnotationMode(
+            annotations: feedback.annotations,
+            hasImage: feedback.annotatedImagePath != nil
+        )
+
         lines.append("[Momus 验收反馈] 任务：\(task.taskName)（\(task.id)，第 \(feedback.round) 轮）")
         lines.append("- 项目：\(task.projectName)（\(task.projectPath)）")
         lines.append("- 智能体：\(task.agentName) | Session：\(task.sessionId)")
@@ -668,24 +813,49 @@ public final class MomusStore: @unchecked Sendable {
             }
             lines.append(info)
         }
+        if let modeLabel = annotationModeLabel(resolvedMode) {
+            let countSuffix = feedback.annotations.isEmpty ? "" : "（共 \(feedback.annotations.count) 处）"
+            lines.append("- 批注方式：\(modeLabel)\(countSuffix)")
+        }
         if let ctx = feedback.contextNote, !ctx.isEmpty {
             lines.append("- 上下文位置：\(ctx)")
         }
-        lines.append("- 用户修改意见：\(feedback.comment)")
+        let trimmedComment = feedback.comment.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedComment.isEmpty {
+            lines.append("- 用户总体意见：\(trimmedComment)")
+        }
+
         if !feedback.annotations.isEmpty {
-            lines.append("- 画面标注（共 \(feedback.annotations.count) 处）：")
-            for (idx, ann) in feedback.annotations.enumerated() {
-                let tag = ann.index.map { "#\($0)" } ?? "#\(idx + 1)"
-                let note = ann.label.map { " — \($0)" } ?? ""
-                let pos: String
-                if let x = ann.x, let y = ann.y {
-                    pos = String(format: " (x=%.0f%%, y=%.0f%%)", x * 100, y * 100)
-                } else {
-                    pos = ""
+            let hasRich = feedback.annotations.contains(where: isRichSemanticAnnotation)
+            if hasRich {
+                lines.append("")
+                lines.append("### 批注详情（共 \(feedback.annotations.count) 处）")
+                for (idx, ann) in feedback.annotations.enumerated() {
+                    lines.append("")
+                    lines.append(contentsOf: formatRichAnnotationBlock(ann, index: idx + 1, targetArtifact: targetArtifact))
                 }
-                lines.append("  \(tag) [\(ann.type)]\(pos)\(note)")
+                lines.append("")
+            } else {
+                lines.append("- 画面标注（共 \(feedback.annotations.count) 处）：")
+                for (idx, ann) in feedback.annotations.enumerated() {
+                    let tag = ann.index.map { "#\($0)" } ?? "#\(idx + 1)"
+                    let cat = categoryLabel(ann.category).map { " · \($0)" } ?? ""
+                    let note = ann.label.map { " — \($0)" } ?? ""
+                    let pos: String
+                    if let x = ann.x, let y = ann.y {
+                        if let w = ann.width, let h = ann.height, w > 0, h > 0 {
+                            pos = String(format: " (x=%.0f%%, y=%.0f%%, w=%.0f%%, h=%.0f%%)", x * 100, y * 100, w * 100, h * 100)
+                        } else {
+                            pos = String(format: " (x=%.0f%%, y=%.0f%%)", x * 100, y * 100)
+                        }
+                    } else {
+                        pos = ""
+                    }
+                    lines.append("  \(tag) [\(ann.type)\(cat)]\(pos)\(note)")
+                }
             }
         }
+
         if let imgPath = feedback.annotatedImagePath {
             lines.append("- 带标记截图（请直接查看此图）：\(imgPath)")
         }
@@ -700,9 +870,302 @@ public final class MomusStore: @unchecked Sendable {
             }
         }
         if feedback.decision == .changesRequested {
-            lines.append("请根据以上带标记截图与修改意见完成优化，然后运行 `momus submit --task-id \(task.id) ...` 提交新一轮验收。")
+            let basis: String
+            if feedback.annotatedImagePath != nil && feedback.annotations.contains(where: isRichSemanticAnnotation) {
+                basis = "以上精确批注定位、带标记截图与修改意见"
+            } else if feedback.annotations.contains(where: isRichSemanticAnnotation) {
+                basis = "以上精确批注定位与修改意见"
+            } else if feedback.annotatedImagePath != nil {
+                basis = "以上带标记截图与修改意见"
+            } else {
+                basis = "以上修改意见"
+            }
+            lines.append("请根据\(basis)完成优化，然后运行 `momus submit --task-id \(task.id) ...` 提交新一轮验收。")
         }
         return lines.joined(separator: "\n")
+    }
+
+    private static func formatRichAnnotationBlock(
+        _ ann: AnnotationShape,
+        index: Int,
+        targetArtifact: ArtifactRecord?
+    ) -> [String] {
+        var block: [String] = []
+        let tag = ann.index.map { "#\($0)" } ?? "#\(index)"
+        let catSuffix = categoryLabel(ann.category).map { " · \($0)" } ?? ""
+
+        switch ann.type {
+        case "web_element", "web_elements":
+            let kindLabel = ann.type == "web_elements" ? "多元素批注" : "网页元素"
+            let title = ann.element?.displayName ?? ann.element?.cssSelector ?? ann.element?.tagName ?? "页面元素"
+            block.append("#### \(tag) [\(kindLabel)\(catSuffix)] `\(title)`")
+            if let note = ann.label, !note.isEmpty {
+                block.append("- **修改意见**：\(note)")
+            }
+            if let el = ann.element {
+                appendWebElementDetails(&block, el: el, ann: ann)
+            }
+
+        case "web_text":
+            let quote = ann.textAnchor?.quote ?? ann.element?.textExcerpt ?? ""
+            let shortQuote = quote.count > 80 ? String(quote.prefix(80)) + "…" : quote
+            block.append("#### \(tag) [网页划词\(catSuffix)] \"\(shortQuote)\"")
+            if let note = ann.label, !note.isEmpty {
+                block.append("- **修改意见**：\(note)")
+            }
+            if let ta = ann.textAnchor {
+                appendQuoteContext(&block, ta: ta)
+            }
+            if let el = ann.element {
+                appendWebElementDetails(&block, el: el, ann: ann, compact: true)
+            }
+
+        case "web_area":
+            let areaTitle: String
+            if let rect = ann.element?.rectPx, rect.count >= 4 {
+                areaTitle = String(format: "选区 (%.0fpx, %.0fpx) · %.0f×%.0fpx", rect[0], rect[1], rect[2], rect[3])
+            } else if let x = ann.x, let y = ann.y, let w = ann.width, let h = ann.height {
+                areaTitle = String(format: "选区 (x=%.0f%%, y=%.0f%%, %.0f%%×%.0f%%)", x * 100, y * 100, w * 100, h * 100)
+            } else {
+                areaTitle = "页面区域"
+            }
+            block.append("#### \(tag) [网页区域\(catSuffix)] \(areaTitle)")
+            if let note = ann.label, !note.isEmpty {
+                block.append("- **修改意见**：\(note)")
+            }
+            if let el = ann.element {
+                if let pagePath = el.pagePath, !pagePath.isEmpty {
+                    let vp = el.viewport.map { " · 视口 `\($0)`" } ?? ""
+                    block.append("- **页面**：`\(pagePath)`\(vp)")
+                }
+                if let contained = el.containedSelectors, !contained.isEmpty {
+                    let formatted = contained.map { "`\($0)`" }.joined(separator: ", ")
+                    block.append("- **区域内覆盖元素**：\(formatted)")
+                }
+            }
+
+        case "text_highlight":
+            let quote = ann.textAnchor?.quote ?? ""
+            let shortQuote = quote.count > 80 ? String(quote.prefix(80)) + "…" : quote
+            block.append("#### \(tag) [文本划线\(catSuffix)] \"\(shortQuote)\"")
+            if let note = ann.label, !note.isEmpty {
+                block.append("- **修改意见**：\(note)")
+            }
+            if let ta = ann.textAnchor {
+                var locParts: [String] = []
+                if let heading = ta.headingPath, !heading.isEmpty {
+                    locParts.append("章节 `\(heading)`")
+                }
+                if let start = ta.startLine {
+                    if let end = ta.endLine, end > start {
+                        locParts.append("第 \(start)–\(end) 行")
+                    } else {
+                        locParts.append("第 \(start) 行")
+                    }
+                }
+                if let so = ta.startOffset, let eo = ta.endOffset {
+                    locParts.append("字符偏移 \(so)–\(eo)")
+                }
+                if !locParts.isEmpty {
+                    block.append("- **文档位置**：\(locParts.joined(separator: " · "))")
+                }
+                appendQuoteContext(&block, ta: ta)
+                if let repl = ta.suggestedReplacement, !repl.isEmpty {
+                    block.append("- **建议替换为**：\(repl)")
+                }
+            }
+
+        case "code_line":
+            let ta = ann.textAnchor
+            let fileLabel = ta?.filePath ?? targetArtifact?.filename ?? targetArtifact?.title ?? "文件"
+            let lineRef: String
+            if let start = ta?.startLine {
+                if let end = ta?.endLine, end > start {
+                    lineRef = "\(fileLabel):L\(start)-L\(end)"
+                } else {
+                    lineRef = "\(fileLabel):L\(start)"
+                }
+            } else {
+                lineRef = fileLabel
+            }
+            block.append("#### \(tag) [代码行批注\(catSuffix)] `\(lineRef)`")
+            if let note = ann.label, !note.isEmpty {
+                block.append("- **修改意见**：\(note)")
+            }
+            if let quote = ta?.quote, !quote.isEmpty {
+                block.append("- **选中片段**：`\(quote)`")
+            }
+            if let snippet = ta?.codeSnippet, !snippet.isEmpty {
+                block.append("- **原文代码**：")
+                block.append("```")
+                block.append(snippet)
+                block.append("```")
+            }
+            if let repl = ta?.suggestedReplacement, !repl.isEmpty {
+                block.append("- **建议替换为**：")
+                block.append("```")
+                block.append(repl)
+                block.append("```")
+            }
+
+        case "video_timestamp":
+            let timeStr: String
+            if let t = ann.timeAnchor {
+                if let formatted = t.formatted, !formatted.isEmpty {
+                    timeStr = formatted
+                } else if let end = t.endSeconds, end > t.startSeconds + 0.05 {
+                    timeStr = "\(formatTimecode(t.startSeconds)) – \(formatTimecode(end))"
+                } else {
+                    timeStr = formatTimecode(t.startSeconds)
+                }
+            } else {
+                timeStr = "未知时间点"
+            }
+            let isRange = (ann.timeAnchor?.endSeconds ?? 0) > (ann.timeAnchor?.startSeconds ?? 0) + 0.05
+            block.append("#### \(tag) [\(isRange ? "视频区间" : "视频时间点")\(catSuffix)] `\(timeStr)`")
+            if let note = ann.label, !note.isEmpty {
+                block.append("- **修改意见**：\(note)")
+            }
+
+        case "pdf_page":
+            let pageStr = ann.textAnchor?.pageNumber.map { "第 \($0) 页" } ?? "PDF 页面"
+            block.append("#### \(tag) [PDF 批注\(catSuffix)] \(pageStr)")
+            if let note = ann.label, !note.isEmpty {
+                block.append("- **修改意见**：\(note)")
+            }
+            if let quote = ann.textAnchor?.quote, !quote.isEmpty {
+                block.append("- **引用原文**：\"\(quote)\"")
+            }
+
+        default:
+            let pos: String
+            if let x = ann.x, let y = ann.y {
+                pos = String(format: " (x=%.0f%%, y=%.0f%%)", x * 100, y * 100)
+            } else {
+                pos = ""
+            }
+            block.append("#### \(tag) [\(ann.type)\(catSuffix)]\(pos)")
+            if let note = ann.label, !note.isEmpty {
+                block.append("- **说明**：\(note)")
+            }
+        }
+        return block
+    }
+
+    private static func appendQuoteContext(_ block: inout [String], ta: AnnotationTextTarget) {
+        guard let quote = ta.quote, !quote.isEmpty else { return }
+        let prefix = (ta.prefix ?? "").trimmingCharacters(in: .newlines)
+        let suffix = (ta.suffix ?? "").trimmingCharacters(in: .newlines)
+        if !prefix.isEmpty || !suffix.isEmpty {
+            let p = prefix.isEmpty ? "" : "…\(prefix)"
+            let s = suffix.isEmpty ? "" : "\(suffix)…"
+            block.append("- **上下文**：`\(p)`「**\(quote)**」`\(s)`")
+        }
+    }
+
+    private static func appendWebElementDetails(
+        _ block: inout [String],
+        el: AnnotationElementTarget,
+        ann: AnnotationShape,
+        compact: Bool = false
+    ) {
+        if let pagePath = el.pagePath, !pagePath.isEmpty {
+            let vp = el.viewport.map { " · 视口 `\($0)`" } ?? ""
+            block.append("- **页面**：`\(pagePath)`\(vp)")
+        }
+        if let sel = el.cssSelector, !sel.isEmpty {
+            let pathNote: String
+            if let domPath = el.domPath, !domPath.isEmpty, domPath != sel {
+                pathNote = "（路径：`\(domPath)`）"
+            } else {
+                pathNote = ""
+            }
+            block.append("- **选择器**：`\(sel)`\(pathNote)")
+        } else if let domPath = el.domPath, !domPath.isEmpty {
+            block.append("- **DOM 路径**：`\(domPath)`")
+        }
+
+        // Framework component stack + source file:line
+        var compParts: [String] = []
+        if let stack = el.componentStack, !stack.isEmpty {
+            compParts.append(stack.map { "<\($0)>" }.joined(separator: " > "))
+        }
+        if let src = el.sourceFile, !src.isEmpty {
+            if let line = el.sourceLine {
+                let col = el.sourceColumn.map { ":\($0)" } ?? ""
+                compParts.append("`\(src):\(line)\(col)`")
+            } else {
+                compParts.append("`\(src)`")
+            }
+        }
+        if !compParts.isEmpty {
+            block.append("- **组件 / 源码**：\(compParts.joined(separator: " · "))")
+        }
+
+        // Related elements for multi-element selection
+        if let related = el.relatedTargets, !related.isEmpty {
+            let refs = related.compactMap { ref -> String? in
+                let label = ref.displayName ?? ref.cssSelector ?? ref.domPath
+                guard let label, !label.isEmpty else { return nil }
+                if let sel = ref.cssSelector, sel != label {
+                    return "`\(label)` (`\(sel)`)"
+                }
+                return "`\(label)`"
+            }
+            if !refs.isEmpty {
+                block.append("- **同时选中元素**：\(refs.joined(separator: "、"))")
+            }
+        }
+
+        if compact { return }
+
+        if let rect = el.rectPx, rect.count >= 4 {
+            var posStr = String(format: "`(%.0fpx, %.0fpx) · %.0f×%.0fpx`", rect[0], rect[1], rect[2], rect[3])
+            if let x = ann.x, let y = ann.y {
+                posStr += String(format: "（视口 `x=%.0f%%, y=%.0f%%`）", x * 100, y * 100)
+            }
+            block.append("- **位置尺寸**：\(posStr)")
+        } else if let x = ann.x, let y = ann.y {
+            block.append(String(format: "- **视口位置**：`x=%.0f%%, y=%.0f%%`", x * 100, y * 100))
+        }
+
+        if let attrs = el.attributes, !attrs.isEmpty {
+            let sorted = attrs.keys.sorted().compactMap { key -> String? in
+                guard let val = attrs[key], !val.isEmpty else { return nil }
+                return "`\(key)=\"\(val)\"`"
+            }
+            if !sorted.isEmpty {
+                block.append("- **关键属性**：\(sorted.joined(separator: ", "))")
+            }
+        }
+
+        if let styles = el.computedStyles, !styles.isEmpty {
+            let orderedKeys = [
+                "display", "position", "flex-direction", "justify-content", "align-items", "gap",
+                "padding", "margin", "font-size", "font-weight", "line-height", "text-align",
+                "color", "background-color", "border", "border-radius", "opacity", "z-index",
+            ]
+            var pairs: [String] = []
+            var seen = Set<String>()
+            for k in orderedKeys {
+                if let v = styles[k], !v.isEmpty {
+                    pairs.append("\(k): \(v)")
+                    seen.insert(k)
+                }
+            }
+            for k in styles.keys.sorted() where !seen.contains(k) {
+                if let v = styles[k], !v.isEmpty {
+                    pairs.append("\(k): \(v)")
+                }
+            }
+            if !pairs.isEmpty {
+                block.append("- **计算样式**：`\(pairs.joined(separator: "; "))`")
+            }
+        }
+
+        if let snippet = el.outerHtmlSnippet, !snippet.isEmpty {
+            block.append("- **元素片段**：`\(snippet)`")
+        }
     }
 
     // MARK: - Private SQLite Helpers
@@ -775,6 +1238,7 @@ public final class MomusStore: @unchecked Sendable {
             raw_image_path TEXT,
             attached_artifact_ids_json TEXT NOT NULL DEFAULT '[]',
             context_note TEXT,
+            annotation_mode TEXT,
             delivery_state TEXT NOT NULL DEFAULT 'pending',
             delivery_detail TEXT,
             created_at TEXT NOT NULL
@@ -782,6 +1246,31 @@ public final class MomusStore: @unchecked Sendable {
         CREATE INDEX IF NOT EXISTS idx_feedback_task ON feedback(task_id, created_at DESC);
         """
         try execLocked(schema)
+
+        // Idempotent migration for existing databases created before `annotation_mode` existed
+        if !(try tableHasColumnLocked(table: "feedback", column: "annotation_mode")) {
+            try execLocked("ALTER TABLE feedback ADD COLUMN annotation_mode TEXT;")
+        }
+
+        // Reconcile historical feedback from earlier rounds that remained `pending` after the agent submitted a newer round
+        try execLocked("""
+            UPDATE feedback
+            SET delivery_state = 'delivered_pull',
+                delivery_detail = COALESCE(delivery_detail, 'Agent 已提交后续轮次成果')
+            WHERE delivery_state = 'pending'
+              AND round < (SELECT current_round FROM tasks WHERE tasks.id = feedback.task_id);
+            """)
+    }
+
+    private func tableHasColumnLocked(table: String, column: String) throws -> Bool {
+        let stmt = try prepareLocked("PRAGMA table_info(\(table));")
+        defer { sqlite3_finalize(stmt) }
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            if columnText(stmt, 1) == column {
+                return true
+            }
+        }
+        return false
     }
 
     private func execLocked(_ sql: String) throws {
@@ -896,7 +1385,7 @@ public final class MomusStore: @unchecked Sendable {
         let sql = """
         SELECT id, task_id, round, artifact_id, decision, comment, annotations_json,
                annotated_image_path, raw_image_path, attached_artifact_ids_json,
-               context_note, delivery_state, delivery_detail, created_at
+               context_note, annotation_mode, delivery_state, delivery_detail, created_at
         FROM feedback WHERE task_id = ?
         ORDER BY created_at DESC;
         """
@@ -914,7 +1403,7 @@ public final class MomusStore: @unchecked Sendable {
         let sql = """
         SELECT id, task_id, round, artifact_id, decision, comment, annotations_json,
                annotated_image_path, raw_image_path, attached_artifact_ids_json,
-               context_note, delivery_state, delivery_detail, created_at
+               context_note, annotation_mode, delivery_state, delivery_detail, created_at
         FROM feedback WHERE id = ?;
         """
         let stmt = try prepareLocked(sql)
@@ -979,9 +1468,10 @@ public final class MomusStore: @unchecked Sendable {
             rawImagePath: columnOptionalText(stmt, 8),
             attachedArtifactIds: attached,
             contextNote: columnOptionalText(stmt, 10),
-            deliveryState: DeliveryState(rawValue: columnText(stmt, 11)) ?? .pending,
-            deliveryDetail: columnOptionalText(stmt, 12),
-            createdAt: columnText(stmt, 13)
+            annotationMode: columnOptionalText(stmt, 11),
+            deliveryState: DeliveryState(rawValue: columnText(stmt, 12)) ?? .pending,
+            deliveryDetail: columnOptionalText(stmt, 13),
+            createdAt: columnText(stmt, 14)
         )
     }
 }

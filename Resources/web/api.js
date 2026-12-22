@@ -224,7 +224,7 @@ export async function createFeedback(taskId, payload) {
 }
 
 export async function fetchTaskFeedback(taskId) {
-  return requestJson(`/api/tasks/${encodeURIComponent(taskId)}/feedback`);
+  return requestJson(`/api/tasks/${encodeURIComponent(taskId)}/feedback?ack=0`);
 }
 
 // MARK: - Real-Time SSE Client with Exponential Backoff
@@ -398,6 +398,80 @@ export function formatVideoTimestamp(seconds) {
   return `视频位置 ${mm}:${ss}.${tenths}`;
 }
 
+export function formatTimecode(seconds) {
+  const s = Math.max(0, Number(seconds) || 0);
+  const mins = Math.floor(s / 60);
+  const secs = Math.floor(s % 60);
+  const tenths = Math.floor((s - Math.floor(s)) * 10);
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
+}
+
+export const ANNOTATION_MODE_META = {
+  web_dom: { label: '网页元素批注', short: '网页元素', tone: 'indigo' },
+  text_highlight: { label: '文本划线批注', short: '文本划线', tone: 'pending' },
+  code_line: { label: '代码行批注', short: '代码行', tone: 'indigo' },
+  video_timeline: { label: '视频时间轴批注', short: '时间轴', tone: 'changes' },
+  pdf_page: { label: 'PDF 页码批注', short: 'PDF 页码', tone: 'pending' },
+  image_pin: { label: '图片钉标批注', short: '图片钉标', tone: 'changes' },
+  screenshot: { label: '截图画布批注', short: '截图画布', tone: 'neutral' },
+};
+
+export const ANNOTATION_CATEGORY_META = {
+  style: { label: '样式', color: '#8b5cf6' },
+  copy: { label: '文案', color: '#f59e0b' },
+  layout: { label: '布局', color: '#3b82f6' },
+  interaction: { label: '交互', color: '#10b981' },
+  bug: { label: '缺陷', color: '#ef4444' },
+  suggestion: { label: '建议', color: '#6366f1' },
+  logic: { label: '逻辑', color: '#ec4899' },
+};
+
+export const ANNOTATION_TYPE_META = {
+  web_element: { label: '网页元素', short: '元素' },
+  web_elements: { label: '多元素', short: '多元素' },
+  web_text: { label: '网页划词', short: '划词' },
+  web_area: { label: '网页区域', short: '区域' },
+  text_highlight: { label: '文本划线', short: '划线' },
+  code_line: { label: '代码行', short: '行批注' },
+  video_timestamp: { label: '时间点', short: '时间点' },
+  pdf_page: { label: 'PDF 页码', short: '页码' },
+  circle: { label: '圈选', short: '圈选' },
+  rect: { label: '矩形', short: '矩形' },
+  arrow: { label: '箭头', short: '箭头' },
+  pen: { label: '画笔', short: '画笔' },
+  pin: { label: '序号', short: '序号' },
+  text: { label: '文字', short: '文字' },
+};
+
+export function inferAnnotationMode(feedback) {
+  if (!feedback) return null;
+  if (feedback.annotationMode) return feedback.annotationMode;
+  const anns = Array.isArray(feedback.annotations) ? feedback.annotations : [];
+  if (anns.length === 0) return feedback.annotatedImagePath ? 'screenshot' : null;
+  const types = new Set(anns.map((a) => a.type));
+  if (
+    types.has('web_element') ||
+    types.has('web_elements') ||
+    types.has('web_text') ||
+    types.has('web_area')
+  ) {
+    return 'web_dom';
+  }
+  if (types.has('code_line')) return 'code_line';
+  if (types.has('text_highlight')) return 'text_highlight';
+  if (types.has('video_timestamp')) return 'video_timeline';
+  if (types.has('pdf_page')) return 'pdf_page';
+  return feedback.annotatedImagePath ? 'screenshot' : 'canvas';
+}
+
+export function isPdfArtifact(artifact) {
+  if (!artifact) return false;
+  const mime = (artifact.mimeType || '').toLowerCase();
+  if (mime.includes('application/pdf')) return true;
+  const name = (artifact.filename || artifact.title || '').toLowerCase();
+  return name.endsWith('.pdf');
+}
+
 export function getAgentTone(agentName) {
   const lower = String(agentName || '').trim().toLowerCase();
   if (lower.includes('claude')) return 'claude';
@@ -433,11 +507,12 @@ export const DECISION_META = {
 };
 
 export const DELIVERY_META = {
-  delivered_wait: { label: '已送达等待中 Agent', tone: 'success' },
-  dispatched_session: { label: '已回传原会话', tone: 'indigo' },
-  dispatch_failed: { label: '回传失败', tone: 'danger' },
-  pending: { label: '待 Agent 拉取', tone: 'pending' },
-  manual_copy: { label: '已手动复制', tone: 'neutral' },
+  delivered_wait: { label: 'Agent 已读', tone: 'success' },
+  delivered_pull: { label: 'Agent 已读', tone: 'success' },
+  dispatched_session: { label: 'Agent 已读', tone: 'success' },
+  dispatch_failed: { label: 'Agent 未读', tone: 'danger' },
+  pending: { label: 'Agent 未读', tone: 'pending' },
+  manual_copy: { label: 'Agent 未读', tone: 'pending' },
 };
 
 export function stripDataUrlPrefix(dataUrl) {
@@ -452,7 +527,7 @@ export function isDownloadableKind(kind) {
 
 export function isTextPreviewableArtifact(artifact) {
   if (!artifact) return false;
-  if (artifact.sizeBytes > 128 * 1024) return false;
+  if (artifact.sizeBytes > 512 * 1024) return false;
   const mime = (artifact.mimeType || '').toLowerCase();
   if (
     mime.startsWith('text/') ||
@@ -464,9 +539,225 @@ export function isTextPreviewableArtifact(artifact) {
     return true;
   }
   const name = (artifact.filename || artifact.title || '').toLowerCase();
-  return /\.(txt|log|json|yaml|yml|toml|csv|xml|sh|zsh|bash|swift|ts|tsx|js|jsx|mjs|cjs|py|rs|go|c|h|m|mm|css|scss|sql|ini|conf|env|plist|gradle|rb|java|kt)$/.test(
+  return /\.(txt|log|json|yaml|yml|toml|csv|xml|sh|zsh|bash|swift|ts|tsx|js|jsx|mjs|cjs|py|rs|go|c|h|m|mm|css|scss|less|html|htm|vue|svelte|astro|sql|ini|conf|env|plist|gradle|rb|java|kt|dockerfile|makefile|md|markdown)$/i.test(
     name
   );
+}
+
+function isRichSemanticAnnotation(ann) {
+  if (!ann) return false;
+  return (
+    [
+      'web_element',
+      'web_elements',
+      'web_text',
+      'web_area',
+      'text_highlight',
+      'code_line',
+      'video_timestamp',
+      'pdf_page',
+    ].includes(ann.type) ||
+    Boolean(ann.element || ann.textAnchor || ann.timeAnchor)
+  );
+}
+
+function appendWebElementLines(block, el, ann, compact = false) {
+  if (el.pagePath) {
+    const vp = el.viewport ? ` · 视口 \`${el.viewport}\`` : '';
+    block.push(`- **页面**：\`${el.pagePath}\`${vp}`);
+  }
+  if (el.cssSelector) {
+    const pathNote = el.domPath && el.domPath !== el.cssSelector ? `（路径：\`${el.domPath}\`）` : '';
+    block.push(`- **选择器**：\`${el.cssSelector}\`${pathNote}`);
+  } else if (el.domPath) {
+    block.push(`- **DOM 路径**：\`${el.domPath}\``);
+  }
+
+  const compParts = [];
+  if (Array.isArray(el.componentStack) && el.componentStack.length > 0) {
+    compParts.push(el.componentStack.map((c) => `<${c}>`).join(' > '));
+  }
+  if (el.sourceFile) {
+    const loc = el.sourceLine
+      ? `${el.sourceFile}:${el.sourceLine}${el.sourceColumn ? `:${el.sourceColumn}` : ''}`
+      : el.sourceFile;
+    compParts.push(`\`${loc}\``);
+  }
+  if (compParts.length > 0) {
+    block.push(`- **组件 / 源码**：${compParts.join(' · ')}`);
+  }
+
+  if (Array.isArray(el.relatedTargets) && el.relatedTargets.length > 0) {
+    const refs = el.relatedTargets
+      .map((r) => {
+        const label = r.displayName || r.cssSelector || r.domPath;
+        if (!label) return null;
+        return r.cssSelector && r.cssSelector !== label ? `\`${label}\` (\`${r.cssSelector}\`)` : `\`${label}\``;
+      })
+      .filter(Boolean);
+    if (refs.length > 0) {
+      block.push(`- **同时选中元素**：${refs.join('、')}`);
+    }
+  }
+
+  if (compact) return;
+
+  if (Array.isArray(el.rectPx) && el.rectPx.length >= 4) {
+    let pos = `\`(${Math.round(el.rectPx[0])}px, ${Math.round(el.rectPx[1])}px) · ${Math.round(
+      el.rectPx[2]
+    )}×${Math.round(el.rectPx[3])}px\``;
+    if (typeof ann.x === 'number' && typeof ann.y === 'number') {
+      pos += `（视口 \`x=${Math.round(ann.x * 100)}%, y=${Math.round(ann.y * 100)}%\`）`;
+    }
+    block.push(`- **位置尺寸**：${pos}`);
+  } else if (typeof ann.x === 'number' && typeof ann.y === 'number') {
+    block.push(`- **视口位置**：\`x=${Math.round(ann.x * 100)}%, y=${Math.round(ann.y * 100)}%\``);
+  }
+
+  if (el.attributes && typeof el.attributes === 'object') {
+    const attrs = Object.keys(el.attributes)
+      .sort()
+      .map((k) => (el.attributes[k] ? `\`${k}="${el.attributes[k]}"\`` : null))
+      .filter(Boolean);
+    if (attrs.length > 0) {
+      block.push(`- **关键属性**：${attrs.join(', ')}`);
+    }
+  }
+
+  if (el.computedStyles && typeof el.computedStyles === 'object') {
+    const pairs = Object.entries(el.computedStyles)
+      .filter(([, v]) => Boolean(v))
+      .map(([k, v]) => `${k}: ${v}`);
+    if (pairs.length > 0) {
+      block.push(`- **计算样式**：\`${pairs.join('; ')}\``);
+    }
+  }
+
+  if (el.outerHtmlSnippet) {
+    block.push(`- **元素片段**：\`${el.outerHtmlSnippet}\``);
+  }
+}
+
+function appendQuoteLines(block, ta) {
+  if (!ta?.quote) return;
+  const prefix = String(ta.prefix || '').replace(/\r?\n/g, ' ').trim();
+  const suffix = String(ta.suffix || '').replace(/\r?\n/g, ' ').trim();
+  if (prefix || suffix) {
+    const p = prefix ? `…${prefix}` : '';
+    const s = suffix ? `${suffix}…` : '';
+    block.push(`- **上下文**：\`${p}\`「**${ta.quote}**」\`${s}\``);
+  }
+}
+
+function formatRichAnnotationBlock(ann, idx, targetArtifact) {
+  const block = [];
+  const tag = ann.index != null ? `#${ann.index}` : `#${idx}`;
+  const catLabel = ann.category ? ANNOTATION_CATEGORY_META[ann.category]?.label || ann.category : '';
+  const catSuffix = catLabel ? ` · ${catLabel}` : '';
+
+  if (ann.type === 'web_element' || ann.type === 'web_elements') {
+    const kindLabel = ann.type === 'web_elements' ? '多元素批注' : '网页元素';
+    const title = ann.element?.displayName || ann.element?.cssSelector || ann.element?.tagName || '页面元素';
+    block.push(`#### ${tag} [${kindLabel}${catSuffix}] \`${title}\``);
+    if (ann.label) block.push(`- **修改意见**：${ann.label}`);
+    if (ann.element) appendWebElementLines(block, ann.element, ann, false);
+  } else if (ann.type === 'web_text') {
+    const quote = ann.textAnchor?.quote || ann.element?.textExcerpt || '';
+    const shortQuote = quote.length > 80 ? `${quote.slice(0, 80)}…` : quote;
+    block.push(`#### ${tag} [网页划词${catSuffix}] "${shortQuote}"`);
+    if (ann.label) block.push(`- **修改意见**：${ann.label}`);
+    if (ann.textAnchor) appendQuoteLines(block, ann.textAnchor);
+    if (ann.element) appendWebElementLines(block, ann.element, ann, true);
+  } else if (ann.type === 'web_area') {
+    const r = ann.element?.rectPx;
+    const areaTitle =
+      Array.isArray(r) && r.length >= 4
+        ? `选区 (${Math.round(r[0])}px, ${Math.round(r[1])}px) · ${Math.round(r[2])}×${Math.round(r[3])}px`
+        : typeof ann.x === 'number' && typeof ann.y === 'number'
+        ? `选区 (x=${Math.round(ann.x * 100)}%, y=${Math.round(ann.y * 100)}%)`
+        : '页面区域';
+    block.push(`#### ${tag} [网页区域${catSuffix}] ${areaTitle}`);
+    if (ann.label) block.push(`- **修改意见**：${ann.label}`);
+    if (ann.element?.pagePath) {
+      const vp = ann.element.viewport ? ` · 视口 \`${ann.element.viewport}\`` : '';
+      block.push(`- **页面**：\`${ann.element.pagePath}\`${vp}`);
+    }
+    if (Array.isArray(ann.element?.containedSelectors) && ann.element.containedSelectors.length > 0) {
+      block.push(`- **区域内覆盖元素**：${ann.element.containedSelectors.map((s) => `\`${s}\``).join(', ')}`);
+    }
+  } else if (ann.type === 'text_highlight') {
+    const quote = ann.textAnchor?.quote || '';
+    const shortQuote = quote.length > 80 ? `${quote.slice(0, 80)}…` : quote;
+    block.push(`#### ${tag} [文本划线${catSuffix}] "${shortQuote}"`);
+    if (ann.label) block.push(`- **修改意见**：${ann.label}`);
+    const ta = ann.textAnchor;
+    if (ta) {
+      const locParts = [];
+      if (ta.headingPath) locParts.push(`章节 \`${ta.headingPath}\``);
+      if (ta.startLine != null) {
+        locParts.push(
+          ta.endLine != null && ta.endLine > ta.startLine
+            ? `第 ${ta.startLine}–${ta.endLine} 行`
+            : `第 ${ta.startLine} 行`
+        );
+      }
+      if (ta.startOffset != null && ta.endOffset != null) {
+        locParts.push(`字符偏移 ${ta.startOffset}–${ta.endOffset}`);
+      }
+      if (locParts.length > 0) block.push(`- **文档位置**：${locParts.join(' · ')}`);
+      appendQuoteLines(block, ta);
+      if (ta.suggestedReplacement) block.push(`- **建议替换为**：${ta.suggestedReplacement}`);
+    }
+  } else if (ann.type === 'code_line') {
+    const ta = ann.textAnchor || {};
+    const fileLabel = ta.filePath || targetArtifact?.filename || targetArtifact?.title || '文件';
+    const lineRef =
+      ta.startLine != null
+        ? ta.endLine != null && ta.endLine > ta.startLine
+          ? `${fileLabel}:L${ta.startLine}-L${ta.endLine}`
+          : `${fileLabel}:L${ta.startLine}`
+        : fileLabel;
+    block.push(`#### ${tag} [代码行批注${catSuffix}] \`${lineRef}\``);
+    if (ann.label) block.push(`- **修改意见**：${ann.label}`);
+    if (ta.quote) block.push(`- **选中片段**：\`${ta.quote}\``);
+    if (ta.codeSnippet) {
+      block.push('- **原文代码**：');
+      block.push('```');
+      block.push(ta.codeSnippet);
+      block.push('```');
+    }
+    if (ta.suggestedReplacement) {
+      block.push('- **建议替换为**：');
+      block.push('```');
+      block.push(ta.suggestedReplacement);
+      block.push('```');
+    }
+  } else if (ann.type === 'video_timestamp') {
+    const t = ann.timeAnchor;
+    const isRange = t && typeof t.endSeconds === 'number' && t.endSeconds > t.startSeconds + 0.05;
+    const timeStr =
+      t?.formatted ||
+      (t
+        ? isRange
+          ? `${formatTimecode(t.startSeconds)} – ${formatTimecode(t.endSeconds)}`
+          : formatTimecode(t.startSeconds)
+        : '未知时间点');
+    block.push(`#### ${tag} [${isRange ? '视频区间' : '视频时间点'}${catSuffix}] \`${timeStr}\``);
+    if (ann.label) block.push(`- **修改意见**：${ann.label}`);
+  } else if (ann.type === 'pdf_page') {
+    const pageStr = ann.textAnchor?.pageNumber != null ? `第 ${ann.textAnchor.pageNumber} 页` : 'PDF 页面';
+    block.push(`#### ${tag} [PDF 批注${catSuffix}] ${pageStr}`);
+    if (ann.label) block.push(`- **修改意见**：${ann.label}`);
+    if (ann.textAnchor?.quote) block.push(`- **引用原文**："${ann.textAnchor.quote}"`);
+  } else {
+    const pos =
+      typeof ann.x === 'number' && typeof ann.y === 'number'
+        ? ` (x=${Math.round(ann.x * 100)}%, y=${Math.round(ann.y * 100)}%)`
+        : '';
+    block.push(`#### ${tag} [${ann.type}${catSuffix}]${pos}`);
+    if (ann.label) block.push(`- **说明**：${ann.label}`);
+  }
+  return block;
 }
 
 /**
@@ -480,6 +771,10 @@ export function buildAgentFeedbackPrompt(task, feedback, artifacts = []) {
     approved: '验收通过 (approved)',
     comment: '补充评论 (comment)',
   };
+  const resolvedMode = inferAnnotationMode(feedback);
+  const modeMeta = resolvedMode ? ANNOTATION_MODE_META[resolvedMode] : null;
+  const anns = Array.isArray(feedback.annotations) ? feedback.annotations : [];
+
   lines.push(`[Momus 验收反馈] 任务：${task.taskName}（${task.id}，第 ${feedback.round} 轮）`);
   lines.push(`- 项目：${task.projectName}（${task.projectPath}）`);
   lines.push(`- 智能体：${task.agentName} | Session：${task.sessionId}`);
@@ -498,22 +793,38 @@ export function buildAgentFeedbackPrompt(task, feedback, artifacts = []) {
       `- 验收对象：${targetArtifact.title}（${targetArtifact.kind}）${path ? `，路径：${path}` : ''}`
     );
   }
+  if (modeMeta) {
+    lines.push(`- 批注方式：${modeMeta.label}${anns.length ? `（共 ${anns.length} 处）` : ''}`);
+  }
   if (feedback.contextNote) {
     lines.push(`- 上下文位置：${feedback.contextNote}`);
   }
-  lines.push(`- 用户修改意见：${feedback.comment || '（无文字说明）'}`);
+  if (feedback.comment && feedback.comment.trim()) {
+    lines.push(`- 用户总体意见：${feedback.comment.trim()}`);
+  }
 
-  if (Array.isArray(feedback.annotations) && feedback.annotations.length > 0) {
-    lines.push(`- 画面标注（共 ${feedback.annotations.length} 处）：`);
-    feedback.annotations.forEach((ann, idx) => {
-      const tag = ann.index != null ? `#${ann.index}` : `#${idx + 1}`;
-      const note = ann.label ? ` — ${ann.label}` : '';
-      const pos =
-        typeof ann.x === 'number' && typeof ann.y === 'number'
-          ? ` (x=${Math.round(ann.x * 100)}%, y=${Math.round(ann.y * 100)}%)`
-          : '';
-      lines.push(`  ${tag} [${ann.type}]${pos}${note}`);
-    });
+  const hasRich = anns.some(isRichSemanticAnnotation);
+  if (anns.length > 0) {
+    if (hasRich) {
+      lines.push('');
+      lines.push(`### 批注详情（共 ${anns.length} 处）`);
+      anns.forEach((ann, idx) => {
+        lines.push('');
+        lines.push(...formatRichAnnotationBlock(ann, idx + 1, targetArtifact));
+      });
+      lines.push('');
+    } else {
+      lines.push(`- 画面标注（共 ${anns.length} 处）：`);
+      anns.forEach((ann, idx) => {
+        const tag = ann.index != null ? `#${ann.index}` : `#${idx + 1}`;
+        const note = ann.label ? ` — ${ann.label}` : '';
+        const pos =
+          typeof ann.x === 'number' && typeof ann.y === 'number'
+            ? ` (x=${Math.round(ann.x * 100)}%, y=${Math.round(ann.y * 100)}%)`
+            : '';
+        lines.push(`  ${tag} [${ann.type}]${pos}${note}`);
+      });
+    }
   }
 
   if (feedback.annotatedImagePath) {
@@ -533,8 +844,16 @@ export function buildAgentFeedbackPrompt(task, feedback, artifacts = []) {
   }
 
   if (feedback.decision === 'changes_requested') {
+    const basis =
+      feedback.annotatedImagePath && hasRich
+        ? '以上精确批注定位、带标记截图与修改意见'
+        : hasRich
+        ? '以上精确批注定位与修改意见'
+        : feedback.annotatedImagePath
+        ? '以上带标记截图与修改意见'
+        : '以上修改意见';
     lines.push(
-      `请根据以上带标记截图与修改意见完成优化，然后运行 \`momus submit --task-id ${task.id} ...\` 提交新一轮验收。`
+      `请根据${basis}完成优化，然后运行 \`momus submit --task-id ${task.id} ...\` 提交新一轮验收。`
     );
   }
   return lines.join('\n');

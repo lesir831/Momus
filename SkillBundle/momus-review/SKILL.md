@@ -79,7 +79,13 @@ momus feedback --task-id tsk_xxxxxxxxxxxx --latest --format json
    - `approved`：验收通过，任务完成。
    - `changes_requested`：需要修改，请继续执行以下步骤。
    - `comment`：用户补充评论，按需响应。
-2. **直接读取带标记截图 `feedback.annotatedImagePath`**（如同时存在 `feedback.rawImagePath` 也可对照查看），结合 `feedback.comment`、`feedback.annotations`（含归一化坐标与编号标签）与 `feedback.contextNote`（如视频时间点或网页路由）准确定位修改点。
+2. **按批注方式（`feedback.annotationMode` 与 `feedback.annotations`）精准定位修改点**（无需截图时 Momus 不会冗余生成图片）：
+   - **网页元素 / 划词 / 区域批注（`web_dom`）**：直接读取 `annotations[].element`（包含唯一 `cssSelector`、`domPath`、React/Vue/Svelte `componentStack`、`sourceFile:sourceLine`、非默认 `computedStyles`、`outerHtmlSnippet`、`rectPx`、`pagePath`、`viewport`）与 `textAnchor`（划词上下文），以及格式化的 `promptSummary`，可直接精准定位源码与样式。
+   - **Markdown 划线批注（`text_highlight`）**：读取 `annotations[].textAnchor` 中的 `quote`/`prefix`/`suffix`、`headingPath`、自动映射的源码 `startLine–endLine` 与可选 `suggestedReplacement`。
+   - **代码 / 文本行批注（`code_line`）**：读取 `filePath`、`startLine–endLine`、`codeSnippet` 与可选 `suggestedReplacement`（GitHub PR 风格建议替换代码）。
+   - **视频时间轴批注（`video_timeline`）**：读取 `annotations[].timeAnchor` 的 `startSeconds` / `endSeconds` / `formatted`（如 `00:12.4 – 00:16.8`）。
+   - **PDF 页码批注（`pdf_page`）**：读取 `textAnchor.pageNumber` 与 `textAnchor.quote`。
+   - **图片钉标 / 截图画布批注（`image_pin` / `screenshot`）**：当存在 `feedback.annotatedImagePath`（及 `feedback.rawImagePath`）时，直接读取带标记截图并结合 `feedback.annotations` 坐标与 `feedback.contextNote` 修改。
 3. **检查用户手动上传的参考附件 `userUploads`（「我上传」）**：
    - 审阅者在网页端可能直接拖入或上传了参考图、设计稿、录屏视频、日志或文档（标记为 `source: "user"` / 「我上传」）。
    - 请务必读取 `userUploads[].storagePath` 中的本地文件作为修改依据。

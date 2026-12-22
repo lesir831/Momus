@@ -1197,4 +1197,368 @@ final class ServerTests: XCTestCase {
 
         _ = upstreamDone.wait(timeout: .now() + 3)
     }
+
+    // MARK: - 12. Multi-Modal Annotations (Web DOM, Text Highlight, Code Line, Video Timeline, PDF)
+
+    func testMultiModalAnnotationsPersistenceAndPromptFormatting() throws {
+        let (server, store, _, baseURL) = try startTestServer()
+        defer { server.stop() }
+
+        let task = try store.createTask(CreateTaskRequest(
+            taskName: "多模态批注精确回传测试",
+            agentName: "Claude Code",
+            sessionId: "sess_multimodal_01",
+            projectName: "CheckoutWeb",
+            projectPath: "/tmp/checkout-web"
+        ))
+        let webArt = try store.createArtifact(
+            taskId: task.id,
+            req: CreateArtifactRequest(
+                kind: .webSource,
+                title: "结算页预览",
+                metadata: ArtifactMetadata(sourceDir: "/tmp/checkout-web/dist")
+            )
+        )
+        let mdArt = try store.createArtifact(
+            taskId: task.id,
+            req: CreateArtifactRequest(
+                kind: .markdown,
+                title: "验收文档.md",
+                filename: "review.md"
+            )
+        )
+        let codeArt = try store.createArtifact(
+            taskId: task.id,
+            req: CreateArtifactRequest(
+                kind: .file,
+                title: "CheckoutButton.swift",
+                filename: "CheckoutButton.swift"
+            )
+        )
+        let videoArt = try store.createArtifact(
+            taskId: task.id,
+            req: CreateArtifactRequest(
+                kind: .video,
+                title: "交互录屏.mp4",
+                filename: "demo.mp4"
+            )
+        )
+
+        struct FbResp: Decodable {
+            let ok: Bool
+            let feedback: FeedbackRecord
+            let payload: FeedbackDeliveryPayload
+        }
+
+        // 1. Web DOM Element + Multi-Select + Web Text + Web Area (ZERO screenshot image!)
+        let webFbReq = CreateFeedbackRequest(
+            artifactId: webArt.id,
+            decision: .changesRequested,
+            comment: "调整主按钮间距并修改运费提示",
+            annotations: [
+                AnnotationShape(
+                    type: "web_element",
+                    color: "#8b5cf6",
+                    x: 0.06,
+                    y: 0.90,
+                    width: 0.88,
+                    height: 0.05,
+                    label: "左右内边距偏窄，圆角改为 12px",
+                    index: 1,
+                    category: "style",
+                    element: AnnotationElementTarget(
+                        tagName: "button",
+                        displayName: #"button.pay-btn "立即支付 ¥199""#,
+                        cssSelector: #"[data-testid="checkout-submit"]"#,
+                        domPath: "main > .checkout-footer > button.pay-btn",
+                        xpath: #"//*[@data-testid="checkout-submit"]"#,
+                        attributes: ["data-testid": "checkout-submit", "type": "submit"],
+                        outerHtmlSnippet: #"<button class="pay-btn" data-testid="checkout-submit">立即支付 ¥199</button>"#,
+                        componentStack: ["App", "CheckoutPage", "PayFooter", "PrimaryButton"],
+                        sourceFile: "src/components/PayFooter.tsx",
+                        sourceLine: 54,
+                        computedStyles: ["padding": "10px 12px", "border-radius": "6px", "color": "#ffffff"],
+                        rectPx: [24, 760, 342, 44],
+                        pagePath: "/checkout",
+                        viewport: "390×844 (手机 390×844)"
+                    )
+                ),
+                AnnotationShape(
+                    type: "web_text",
+                    color: "#f59e0b",
+                    label: "改为「已含税费，满 99 元免运费」",
+                    index: 2,
+                    category: "copy",
+                    element: AnnotationElementTarget(
+                        cssSelector: ".price-summary > p.fee-note",
+                        componentStack: ["PriceSummary"],
+                        pagePath: "/checkout"
+                    ),
+                    textAnchor: AnnotationTextTarget(
+                        quote: "含税与基础运费",
+                        prefix: "总计 ¥199（",
+                        suffix: "），支持 7 天无理由"
+                    )
+                ),
+                AnnotationShape(
+                    type: "web_area",
+                    color: "#3b82f6",
+                    x: 0.04,
+                    y: 0.48,
+                    width: 0.92,
+                    height: 0.14,
+                    label: "空白区域偏高，间距压到 24px",
+                    index: 3,
+                    category: "layout",
+                    element: AnnotationElementTarget(
+                        rectPx: [16, 410, 358, 120],
+                        pagePath: "/checkout",
+                        viewport: "390×844",
+                        containedSelectors: [".coupon-row", ".total-bar"]
+                    )
+                ),
+            ],
+            contextNote: "页面路径 /checkout · 视口 390×844",
+            annotationMode: "web_dom"
+        )
+        let webResp = try httpRequest(
+            baseURL.appendingPathComponent("api/tasks/\(task.id)/feedback"),
+            method: "POST",
+            headers: ["Content-Type": "application/json"],
+            body: try JSONEncoder().encode(webFbReq)
+        )
+        XCTAssertEqual(webResp.status, 201)
+        let webFb = try JSONDecoder().decode(FbResp.self, from: webResp.body)
+        XCTAssertEqual(webFb.feedback.annotationMode, "web_dom")
+        XCTAssertNil(webFb.feedback.annotatedImagePath)
+        XCTAssertEqual(webFb.feedback.annotations.count, 3)
+        XCTAssertEqual(webFb.feedback.annotations[0].element?.cssSelector, #"[data-testid="checkout-submit"]"#)
+        XCTAssertEqual(webFb.feedback.annotations[0].element?.sourceFile, "src/components/PayFooter.tsx")
+        XCTAssertTrue(webFb.payload.promptSummary.contains("网页元素 / 划词批注"))
+        XCTAssertTrue(webFb.payload.promptSummary.contains(#"[data-testid="checkout-submit"]"#))
+        XCTAssertTrue(webFb.payload.promptSummary.contains("<App> > <CheckoutPage> > <PayFooter> > <PrimaryButton>"))
+        XCTAssertTrue(webFb.payload.promptSummary.contains("src/components/PayFooter.tsx:54"))
+        XCTAssertTrue(webFb.payload.promptSummary.contains("border-radius: 6px"))
+        XCTAssertTrue(webFb.payload.promptSummary.contains("含税与基础运费"))
+        XCTAssertTrue(webFb.payload.promptSummary.contains(".coupon-row"))
+        XCTAssertFalse(webFb.payload.promptSummary.contains("请根据以上带标记截图"))
+
+        // 2. Markdown Text Highlight (W3C TextQuoteSelector + line mapping)
+        let mdFbReq = CreateFeedbackRequest(
+            artifactId: mdArt.id,
+            decision: .changesRequested,
+            comment: "文档补充安装路径说明",
+            annotations: [
+                AnnotationShape(
+                    type: "text_highlight",
+                    color: "#f59e0b",
+                    label: "补充说明自定义 BIN_DIR 路径",
+                    index: 1,
+                    category: "copy",
+                    textAnchor: AnnotationTextTarget(
+                        quote: "默认安装于 ~/.local/bin/momus",
+                        prefix: "命令行工具，",
+                        suffix: "（应用内副本位于",
+                        startOffset: 182,
+                        endOffset: 207,
+                        startLine: 8,
+                        endLine: 8,
+                        headingPath: "使用 Momus 进行成果可视化验收闭环",
+                        suggestedReplacement: "默认安装于 ~/.local/bin/momus（可通过 BIN_DIR 自定义）"
+                    )
+                )
+            ]
+        )
+        let mdResp = try httpRequest(
+            baseURL.appendingPathComponent("api/tasks/\(task.id)/feedback"),
+            method: "POST",
+            headers: ["Content-Type": "application/json"],
+            body: try JSONEncoder().encode(mdFbReq)
+        )
+        XCTAssertEqual(mdResp.status, 201)
+        let mdFb = try JSONDecoder().decode(FbResp.self, from: mdResp.body)
+        XCTAssertEqual(mdFb.feedback.annotationMode, "text_highlight")
+        XCTAssertTrue(mdFb.payload.promptSummary.contains("文本划线"))
+        XCTAssertTrue(mdFb.payload.promptSummary.contains("第 8 行"))
+        XCTAssertTrue(mdFb.payload.promptSummary.contains("建议替换为"))
+
+        // 3. Code Line Range + Suggested Replacement
+        let codeFbReq = CreateFeedbackRequest(
+            artifactId: codeArt.id,
+            decision: .changesRequested,
+            comment: "超时配置提取为常量",
+            annotations: [
+                AnnotationShape(
+                    type: "code_line",
+                    color: "#6366f1",
+                    label: "改为从 config 读取超时时间",
+                    index: 1,
+                    category: "suggestion",
+                    textAnchor: AnnotationTextTarget(
+                        startLine: 128,
+                        endLine: 130,
+                        codeSnippet: "128 | let timeout = 15.0",
+                        suggestedReplacement: "let timeout = config.startupTimeoutSeconds",
+                        filePath: "CheckoutButton.swift"
+                    )
+                )
+            ]
+        )
+        let codeResp = try httpRequest(
+            baseURL.appendingPathComponent("api/tasks/\(task.id)/feedback"),
+            method: "POST",
+            headers: ["Content-Type": "application/json"],
+            body: try JSONEncoder().encode(codeFbReq)
+        )
+        XCTAssertEqual(codeResp.status, 201)
+        let codeFb = try JSONDecoder().decode(FbResp.self, from: codeResp.body)
+        XCTAssertEqual(codeFb.feedback.annotationMode, "code_line")
+        XCTAssertTrue(codeFb.payload.promptSummary.contains("CheckoutButton.swift:L128-L130"))
+        XCTAssertTrue(codeFb.payload.promptSummary.contains("config.startupTimeoutSeconds"))
+
+        // 4. Video Timeline Timestamp & Range
+        let videoFbReq = CreateFeedbackRequest(
+            artifactId: videoArt.id,
+            decision: .comment,
+            comment: "两处动效时间轴问题",
+            annotations: [
+                AnnotationShape(
+                    type: "video_timestamp",
+                    color: "#ef4444",
+                    label: "弹窗弹出瞬间闪烁",
+                    index: 1,
+                    timeAnchor: AnnotationTimeTarget(startSeconds: 8.4, formatted: "00:08.4")
+                ),
+                AnnotationShape(
+                    type: "video_timestamp",
+                    color: "#10b981",
+                    label: "滚动吸顶标题遮挡首行",
+                    index: 2,
+                    timeAnchor: AnnotationTimeTarget(startSeconds: 14.2, endSeconds: 17.5, formatted: "00:14.2 – 00:17.5")
+                ),
+            ]
+        )
+        let videoResp = try httpRequest(
+            baseURL.appendingPathComponent("api/tasks/\(task.id)/feedback"),
+            method: "POST",
+            headers: ["Content-Type": "application/json"],
+            body: try JSONEncoder().encode(videoFbReq)
+        )
+        XCTAssertEqual(videoResp.status, 201)
+        let videoFb = try JSONDecoder().decode(FbResp.self, from: videoResp.body)
+        XCTAssertEqual(videoFb.feedback.annotationMode, "video_timeline")
+        XCTAssertTrue(videoFb.payload.promptSummary.contains("视频时间点"))
+        XCTAssertTrue(videoFb.payload.promptSummary.contains("00:08.4"))
+        XCTAssertTrue(videoFb.payload.promptSummary.contains("视频区间"))
+        XCTAssertTrue(videoFb.payload.promptSummary.contains("00:14.2 – 00:17.5"))
+
+        // Verify SQLite round-trip on GET /api/tasks/:id/feedback
+        struct ListFbResp: Decodable {
+            let ok: Bool
+            let feedback: [FeedbackRecord]
+        }
+        let fetchedResp = try httpRequest(baseURL.appendingPathComponent("api/tasks/\(task.id)/feedback"))
+        XCTAssertEqual(fetchedResp.status, 200)
+        let fetched = try JSONDecoder().decode(ListFbResp.self, from: fetchedResp.body)
+        XCTAssertEqual(fetched.feedback.count, 4)
+        let storedWeb = fetched.feedback.first { $0.id == webFb.feedback.id }
+        XCTAssertEqual(storedWeb?.annotationMode, "web_dom")
+        XCTAssertEqual(storedWeb?.annotations.first?.element?.componentStack, ["App", "CheckoutPage", "PayFooter", "PrimaryButton"])
+        // GET /api/tasks/:id/feedback marks pending items as read (`delivered_pull`)
+        XCTAssertEqual(storedWeb?.deliveryState, .deliveredPull)
+    }
+
+    // MARK: - 13. Feedback Read Tracking (`Agent 未读` -> `Agent 已读`)
+
+    func testFeedbackReadTrackingAcrossPullShowAndNewRound() throws {
+        let (server, store, _, baseURL) = try startTestServer()
+        defer { server.stop() }
+
+        struct FbResp: Decodable { let ok: Bool; let feedback: FeedbackRecord }
+        struct DetailResp: Decodable { let ok: Bool; let task: TaskRecord; let feedback: [FeedbackRecord] }
+
+        // Case A: Browser GET /api/tasks/:id does NOT mark pending feedback read, while GET /api/tasks/:id/feedback DOES
+        let taskA = try store.createTask(CreateTaskRequest(
+            taskName: "拉取反馈标记已读测试",
+            agentName: "agy",
+            sessionId: "sess_read_a",
+            projectName: "Demo",
+            projectPath: "/tmp"
+        ))
+        let fbA = try JSONDecoder().decode(
+            FbResp.self,
+            from: try httpRequest(
+                baseURL.appendingPathComponent("api/tasks/\(taskA.id)/feedback"),
+                method: "POST",
+                headers: ["Content-Type": "application/json"],
+                body: try JSONEncoder().encode(CreateFeedbackRequest(decision: .changesRequested, comment: "修改排版"))
+            ).body
+        ).feedback
+        XCTAssertEqual(fbA.deliveryState, .pending)
+
+        // Browser viewing detail should keep it unread
+        let detailBefore = try JSONDecoder().decode(
+            DetailResp.self,
+            from: try httpRequest(baseURL.appendingPathComponent("api/tasks/\(taskA.id)")).body
+        )
+        XCTAssertEqual(detailBefore.feedback.first?.deliveryState, .pending)
+
+        // Agent running `momus feedback` marks it read (`delivered_pull`)
+        _ = try httpRequest(
+            baseURL.appendingPathComponent("api/tasks/\(taskA.id)/feedback"),
+            headers: ["X-Momus-Client": "cli"]
+        )
+        let detailAfterPull = try JSONDecoder().decode(
+            DetailResp.self,
+            from: try httpRequest(baseURL.appendingPathComponent("api/tasks/\(taskA.id)")).body
+        )
+        XCTAssertEqual(detailAfterPull.feedback.first?.deliveryState, .deliveredPull)
+
+        // Case B: Submitting a new round (`POST /api/tasks/:id/rounds`) marks prior round's pending feedback read
+        let taskB = try store.createTask(CreateTaskRequest(
+            taskName: "提交新轮次自动标记上轮反馈已读",
+            agentName: "agy",
+            sessionId: "sess_read_b",
+            projectName: "Demo",
+            projectPath: "/tmp"
+        ))
+        _ = try httpRequest(
+            baseURL.appendingPathComponent("api/tasks/\(taskB.id)/feedback"),
+            method: "POST",
+            headers: ["Content-Type": "application/json"],
+            body: try JSONEncoder().encode(CreateFeedbackRequest(decision: .changesRequested, comment: "首轮修改意见"))
+        )
+        _ = try httpRequest(
+            baseURL.appendingPathComponent("api/tasks/\(taskB.id)/rounds"),
+            method: "POST",
+            headers: ["Content-Type": "application/json"],
+            body: try JSONEncoder().encode(NewRoundRequest(note: "第 2 轮已修复"))
+        )
+        let detailB = try JSONDecoder().decode(
+            DetailResp.self,
+            from: try httpRequest(baseURL.appendingPathComponent("api/tasks/\(taskB.id)")).body
+        )
+        XCTAssertEqual(detailB.task.currentRound, 2)
+        XCTAssertEqual(detailB.feedback.first?.deliveryState, .deliveredPull)
+
+        // Case C: `GET /api/tasks/:id?ack=1` (momus show) marks pending feedback read
+        let taskC = try store.createTask(CreateTaskRequest(
+            taskName: "momus show 标记已读",
+            agentName: "agy",
+            sessionId: "sess_read_c",
+            projectName: "Demo",
+            projectPath: "/tmp"
+        ))
+        _ = try httpRequest(
+            baseURL.appendingPathComponent("api/tasks/\(taskC.id)/feedback"),
+            method: "POST",
+            headers: ["Content-Type": "application/json"],
+            body: try JSONEncoder().encode(CreateFeedbackRequest(decision: .changesRequested, comment: "请调整配色"))
+        )
+        let detailC = try JSONDecoder().decode(
+            DetailResp.self,
+            from: try httpRequest(URL(string: "\(baseURL.absoluteString)/api/tasks/\(taskC.id)?ack=1")!).body
+        )
+        XCTAssertEqual(detailC.feedback.first?.deliveryState, .deliveredPull)
+    }
 }

@@ -1036,13 +1036,29 @@ final class WebPreviewManager: @unchecked Sendable {
         var headers: [(String, String)] = [
             ("Set-Cookie", "momus_preview=\(artifactId); Path=/; SameSite=Lax"),
         ]
+        let upstreamOrigin: String = {
+            if let host = upstreamBaseURL.host {
+                if let port = upstreamBaseURL.port {
+                    return "https://\(host):\(port)"
+                }
+                return "https://\(host)"
+            }
+            return ""
+        }()
         for (rawKey, rawVal) in httpResp.allHeaderFields {
             let k = String(describing: rawKey)
-            let v = String(describing: rawVal)
+            var v = String(describing: rawVal)
             let lower = k.lowercased()
             if lower == "content-length" || lower == "transfer-encoding" || lower == "connection"
                 || lower == "content-encoding" || lower == "x-frame-options" || lower == "content-type" {
                 continue
+            }
+            if lower == "content-security-policy" {
+                v = Self.stripFrameAncestors(v)
+                if v.isEmpty { continue }
+            }
+            if lower == "location" && !upstreamOrigin.isEmpty {
+                v = Self.rewriteLocationHeader(v, artifactId: artifactId, upstreamOrigin: upstreamOrigin)
             }
             headers.append((k, v))
         }
