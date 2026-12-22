@@ -173,7 +173,7 @@ export class AnnotationStudio {
 
               <span class="tool-divider"></span>
 
-              <div class="tool-group" role="group" aria-label="标注颜色">
+              <div class="tool-group color-group" role="group" aria-label="标注颜色">
                 ${COLORS.map(
                   (c) =>
                     `<button type="button" class="color-swatch${c.hex === this.color ? ' active' : ''}" data-color="${c.hex}" data-tip="${c.name}" aria-label="${c.name}" style="--swatch-color:${c.hex}"></button>`

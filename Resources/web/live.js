@@ -96,18 +96,25 @@ export class LiveViewer {
               <span class="status-dot"></span>
               <span data-el="conn-text">连接中…</span>
             </span>
-            <span class="meta-chip mono tabular" data-el="metrics-chip">-- × -- · 0.0 fps</span>
-            <span class="meta-chip subtle" data-el="mode-chip" data-tip="${escapeHtml(targetSubtitle)}">${escapeHtml(
-              isSim ? 'iOS 模拟器' : 'macOS 应用'
-            )}</span>
+            <span class="toolbar-divider" aria-hidden="true"></span>
+            <div class="toolbar-cluster">
+              <span class="meta-chip mono tabular" data-el="metrics-chip">-- × -- · 0.0 fps</span>
+              <span class="meta-chip subtle" data-el="mode-chip" data-tip="${escapeHtml(targetSubtitle)}">${escapeHtml(
+                isSim ? 'iOS 模拟器' : 'macOS 应用'
+              )}</span>
+            </div>
           </div>
           <div class="toolbar-group">
             <div class="segmented" data-el="quality-seg" role="group" aria-label="画质模式">
               <button type="button" class="seg-btn active" data-action="quality" data-quality="smooth" data-label="流畅 15fps">流畅 15fps</button>
               <button type="button" class="seg-btn" data-action="quality" data-quality="hd" data-label="高清 10fps">高清 10fps</button>
             </div>
-            <button type="button" class="btn btn-sm btn-ghost" data-action="toggle-pause" data-tip="暂停或恢复实时画面">暂停</button>
-            <button type="button" class="btn btn-sm btn-ghost" data-action="reconnect" data-tip="重新连接采集进程">重连</button>
+            <span class="toolbar-divider" aria-hidden="true"></span>
+            <div class="toolbar-cluster is-tight">
+              <button type="button" class="btn btn-sm btn-ghost" data-action="toggle-pause" data-tip="暂停或恢复实时画面">暂停</button>
+              <button type="button" class="btn btn-sm btn-ghost" data-action="reconnect" data-tip="重新连接采集进程">重连</button>
+            </div>
+            <span class="toolbar-divider" aria-hidden="true"></span>
             <button type="button" class="btn btn-sm btn-primary" data-action="snapshot">截图并批注</button>
           </div>
         </div>

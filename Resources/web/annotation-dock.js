@@ -295,8 +295,11 @@ export class AnnotationDraftDock {
               <option value="changes_requested"${this.decision === 'changes_requested' ? ' selected' : ''}>需要修改</option>
               <option value="comment"${this.decision === 'comment' ? ' selected' : ''}>仅评论</option>
             </select>
-            <button type="button" class="btn btn-xs btn-ghost" data-dock-action="clear" data-tip="清空待提交批注">清空</button>
-            <button type="button" class="btn btn-sm btn-primary" data-dock-action="submit">提交 ${count} 处批注</button>
+            <span class="toolbar-divider" aria-hidden="true"></span>
+            <div class="toolbar-cluster">
+              <button type="button" class="btn btn-sm btn-ghost" data-dock-action="clear" data-tip="清空待提交批注">清空</button>
+              <button type="button" class="btn btn-sm btn-primary" data-dock-action="submit">提交 ${count} 处批注</button>
+            </div>
           </div>
         </div>
       </div>

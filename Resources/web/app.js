@@ -159,19 +159,31 @@ class ImageViewer {
               <button type="button" class="seg-btn active" data-img-mode="view" data-label="浏览缩放">浏览缩放</button>
               <button type="button" class="seg-btn" data-img-mode="pin" data-label="点选钉标" data-tip="Figma 风格：直接点击图片任意位置放置序号批注钉">点选钉标</button>
             </div>
-            <button type="button" class="btn btn-xs btn-secondary icon-only" data-action="zoom-out" data-tip="缩小" aria-label="缩小">−</button>
-            <span class="meta-chip mono tabular" data-el="zoom-chip">100%</span>
-            <button type="button" class="btn btn-xs btn-secondary icon-only" data-action="zoom-in" data-tip="放大" aria-label="放大">+</button>
-            <button type="button" class="btn btn-xs btn-ghost" data-action="zoom-fit">适应窗口</button>
-            <button type="button" class="btn btn-xs btn-ghost" data-action="zoom-100">100%</button>
-            <button type="button" class="btn btn-xs btn-ghost" data-action="toggle-checker" aria-pressed="false">透明网格</button>
-            <span class="meta-chip subtle mono tabular" data-el="dim-chip">${
-              this.artifact.sizeBytes > 0 ? formatBytes(this.artifact.sizeBytes) : '加载中…'
-            }</span>
+
+            <span class="toolbar-divider" aria-hidden="true"></span>
+
+            <div class="toolbar-cluster is-tight">
+              <button type="button" class="btn btn-xs btn-secondary icon-only" data-action="zoom-out" data-tip="缩小" aria-label="缩小">−</button>
+              <span class="meta-chip mono tabular" data-el="zoom-chip">100%</span>
+              <button type="button" class="btn btn-xs btn-secondary icon-only" data-action="zoom-in" data-tip="放大" aria-label="放大">+</button>
+              <button type="button" class="btn btn-xs btn-ghost" data-action="zoom-fit">适应窗口</button>
+              <button type="button" class="btn btn-xs btn-ghost" data-action="zoom-100">100%</button>
+            </div>
+
+            <span class="toolbar-divider" aria-hidden="true"></span>
+
+            <div class="toolbar-cluster">
+              <button type="button" class="btn btn-xs btn-ghost" data-action="toggle-checker" aria-pressed="false">透明网格</button>
+              <span class="meta-chip subtle mono tabular" data-el="dim-chip">${
+                this.artifact.sizeBytes > 0 ? formatBytes(this.artifact.sizeBytes) : '加载中…'
+              }</span>
+            </div>
           </div>
           <div class="toolbar-group">
-            <a class="btn btn-sm btn-secondary" href="${downloadHref}" download>下载原文件</a>
-            <button type="button" class="btn btn-sm btn-primary" data-action="annotate">画笔工作室</button>
+            <div class="toolbar-cluster">
+              <a class="btn btn-sm btn-secondary" href="${downloadHref}" download>下载原文件</a>
+              <button type="button" class="btn btn-sm btn-primary" data-action="annotate">画笔工作室</button>
+            </div>
           </div>
         </div>
         <div class="image-stage" data-el="stage">
@@ -588,18 +600,23 @@ class VideoViewer {
       <div class="viewer-shell video-viewer">
         <div class="viewer-toolbar">
           <div class="toolbar-group">
-            <span class="meta-chip subtle">时间轴批注 (HTTP 206)</span>
-            <span class="meta-chip mono tabular" data-el="time-chip">00:00.0</span>
-            ${
-              this.artifact.sizeBytes > 0
-                ? `<span class="meta-chip subtle mono tabular">${formatBytes(this.artifact.sizeBytes)}</span>`
-                : ''
-            }
+            <div class="toolbar-cluster">
+              <span class="meta-chip mono tabular" data-el="time-chip">00:00.0</span>
+              <span class="meta-chip subtle">时间轴批注 (HTTP 206)</span>
+              ${
+                this.artifact.sizeBytes > 0
+                  ? `<span class="meta-chip subtle mono tabular">${formatBytes(this.artifact.sizeBytes)}</span>`
+                  : ''
+              }
+            </div>
           </div>
           <div class="toolbar-group">
             <a class="btn btn-sm btn-secondary" href="${downloadHref}" download>下载原文件</a>
-            <button type="button" class="btn btn-sm btn-secondary" data-action="capture-frame" data-tip="截取当前帧并用画笔/箭头圈选画面局部">截取帧画图</button>
-            <button type="button" class="btn btn-sm btn-primary" data-action="mark-timestamp" data-tip="在当前播放时间点打标批注（快捷键 M）">标记当前时间点</button>
+            <span class="toolbar-divider" aria-hidden="true"></span>
+            <div class="toolbar-cluster">
+              <button type="button" class="btn btn-sm btn-secondary" data-action="capture-frame" data-tip="截取当前帧并用画笔/箭头圈选画面局部">截取帧画图</button>
+              <button type="button" class="btn btn-sm btn-primary" data-action="mark-timestamp" data-tip="在当前播放时间点打标批注（快捷键 M）">标记当前时间点</button>
+            </div>
           </div>
         </div>
         <div class="video-stage">
@@ -751,16 +768,21 @@ class MarkdownViewer {
               <button type="button" class="seg-btn is-active" data-mode="rendered" data-label="渲染视图">渲染视图</button>
               <button type="button" class="seg-btn" data-mode="source" data-label="源码行批注">源码行批注</button>
             </div>
-            <span class="meta-chip subtle" data-el="md-hint">选中任意文本即可划线批注 · 自动映射章节与源码行号</span>
-            ${
-              this.artifact.sizeBytes > 0
-                ? `<span class="meta-chip subtle mono tabular">${formatBytes(this.artifact.sizeBytes)}</span>`
-                : ''
-            }
+            <span class="toolbar-divider" aria-hidden="true"></span>
+            <div class="toolbar-cluster">
+              <span class="meta-chip subtle" data-el="md-hint">选中任意文本即可划线批注 · 自动映射章节与源码行号</span>
+              ${
+                this.artifact.sizeBytes > 0
+                  ? `<span class="meta-chip subtle mono tabular">${formatBytes(this.artifact.sizeBytes)}</span>`
+                  : ''
+              }
+            </div>
           </div>
           <div class="toolbar-group">
-            <a class="btn btn-sm btn-secondary" href="${downloadHref}" download>下载原文件</a>
-            <button type="button" class="btn btn-sm btn-ghost" data-action="snapshot" data-tip="仅在需要视觉画图批注排版时使用">截图画图</button>
+            <div class="toolbar-cluster">
+              <a class="btn btn-sm btn-secondary" href="${downloadHref}" download>下载原文件</a>
+              <button type="button" class="btn btn-sm btn-ghost" data-action="snapshot" data-tip="仅在需要视觉画图批注排版时使用">截图画图</button>
+            </div>
           </div>
         </div>
         <div class="markdown-stage" data-el="stage">
@@ -1000,16 +1022,21 @@ class FileViewer {
         <div class="viewer-toolbar">
           <div class="toolbar-group">
             <span class="meta-chip mono">${escapeHtml(art.filename || art.title)}</span>
-            <span class="meta-chip subtle">点击行号或划选代码即可行级批注 · Shift+点击多行</span>
-            ${art.sizeBytes > 0 ? `<span class="meta-chip subtle mono tabular">${formatBytes(art.sizeBytes)}</span>` : ''}
+            <span class="toolbar-divider" aria-hidden="true"></span>
+            <div class="toolbar-cluster">
+              <span class="meta-chip subtle">点击行号或划选代码即可行级批注 · Shift+点击多行</span>
+              ${art.sizeBytes > 0 ? `<span class="meta-chip subtle mono tabular">${formatBytes(art.sizeBytes)}</span>` : ''}
+            </div>
           </div>
           <div class="toolbar-group">
-            ${
-              localPath
-                ? `<button type="button" class="btn btn-xs btn-ghost mono" data-copy-path="${escapeHtml(localPath)}" data-tip="点击复制本地路径">复制路径</button>`
-                : ''
-            }
-            <a class="btn btn-sm btn-secondary" href="${downloadHref}" download>下载原文件</a>
+            <div class="toolbar-cluster">
+              ${
+                localPath
+                  ? `<button type="button" class="btn btn-sm btn-ghost mono" data-copy-path="${escapeHtml(localPath)}" data-tip="点击复制本地路径">复制路径</button>`
+                  : ''
+              }
+              <a class="btn btn-sm btn-secondary" href="${downloadHref}" download>下载原文件</a>
+            </div>
           </div>
         </div>
         <div class="code-viewer-stage" data-el="code-stage">
@@ -1083,8 +1110,11 @@ class FileViewer {
         <div class="viewer-toolbar">
           <div class="toolbar-group">
             <span class="meta-chip mono">${escapeHtml(art.filename || art.title)}</span>
-            <span class="meta-chip subtle">PDF 嵌入式预览 · 支持页码与引文批注</span>
-            ${art.sizeBytes > 0 ? `<span class="meta-chip subtle mono tabular">${formatBytes(art.sizeBytes)}</span>` : ''}
+            <span class="toolbar-divider" aria-hidden="true"></span>
+            <div class="toolbar-cluster">
+              <span class="meta-chip subtle">PDF 嵌入式预览 · 支持页码与引文批注</span>
+              ${art.sizeBytes > 0 ? `<span class="meta-chip subtle mono tabular">${formatBytes(art.sizeBytes)}</span>` : ''}
+            </div>
           </div>
           <div class="toolbar-group">
             <a class="btn btn-sm btn-secondary" href="${downloadHref}" download>下载 PDF</a>
@@ -2058,19 +2088,21 @@ class MomusApp {
 
         return `
           <button type="button" class="task-card${active}" data-task-id="${escapeHtml(t.id)}" role="listitem">
-            <div class="task-card-top">
-              <span class="task-card-title">${escapeHtml(t.taskName)}</span>
-              <span class="task-card-status" data-tip="${escapeHtml(st.label)} · 第 ${t.currentRound} 轮">
-                <span class="status-dot tone-${st.tone}" aria-hidden="true"></span>
-              </span>
-            </div>
-            <div class="task-card-meta">
-              <span class="agent-dot tone-${agentTone}" aria-hidden="true"></span>
-              <span class="task-card-agent">${escapeHtml(t.agentName)}</span>
-              <span aria-hidden="true">·</span>
-              <span class="task-card-project">${escapeHtml(t.projectName)}</span>
-              <span aria-hidden="true">·</span>
-              <span class="tabular">R${t.currentRound}</span>
+            <div class="task-card-main">
+              <div class="task-card-top">
+                <span class="task-card-title">${escapeHtml(t.taskName)}</span>
+                <span class="task-card-status" data-tip="${escapeHtml(st.label)} · 第 ${t.currentRound} 轮">
+                  <span class="status-dot tone-${st.tone}" aria-hidden="true"></span>
+                </span>
+              </div>
+              <div class="task-card-meta">
+                <span class="agent-dot tone-${agentTone}" aria-hidden="true"></span>
+                <span class="task-card-agent">${escapeHtml(t.agentName)}</span>
+                <span aria-hidden="true">·</span>
+                <span class="task-card-project">${escapeHtml(t.projectName)}</span>
+                <span aria-hidden="true">·</span>
+                <span class="tabular">R${t.currentRound}</span>
+              </div>
             </div>
             <div class="task-card-foot">
               <span class="task-card-counts tabular">
@@ -2264,7 +2296,7 @@ class MomusApp {
 
     if (visible.length === 0) {
       this.els.artifactStrip.innerHTML = `
-        <div class="toolbar-group" style="padding:2px 0;font-size:12px;color:var(--ink-soft);">
+        <div class="artifact-strip-empty">
           <span>当前轮次暂无交付物，可拖入本地文件或点击上传附件（「我上传」）</span>
           <button type="button" class="btn btn-xs btn-secondary" data-trigger-upload="1">上传附件</button>
         </div>
@@ -2803,39 +2835,41 @@ class MomusApp {
 
         return `
           <article class="feedback-card">
-            <div class="feedback-card-head">
-              <div class="feedback-card-head-left">
-                <span class="decision-pill tone-${dec.tone}">${escapeHtml(dec.label)}</span>
-                ${modeMeta ? `<span class="mode-badge tone-${modeMeta.tone}">${escapeHtml(modeMeta.short)}</span>` : ''}
-                <span class="round-tag tabular">第 ${fb.round} 轮</span>
+            <div class="feedback-card-meta">
+              <div class="feedback-card-head">
+                <div class="feedback-card-head-left">
+                  <span class="decision-pill tone-${dec.tone}">${escapeHtml(dec.label)}</span>
+                  ${modeMeta ? `<span class="mode-badge tone-${modeMeta.tone}">${escapeHtml(modeMeta.short)}</span>` : ''}
+                  <span class="round-tag tabular">第 ${fb.round} 轮</span>
+                </div>
+                <span class="feedback-time tabular" data-tip="${escapeHtml(formatFullTime(fb.createdAt))}">${formatRelativeTime(
+                  fb.createdAt
+                )}</span>
               </div>
-              <span class="feedback-time tabular" data-tip="${escapeHtml(formatFullTime(fb.createdAt))}">${formatRelativeTime(
-                fb.createdAt
-              )}</span>
-            </div>
 
-            ${
-              targetArt || fb.contextNote
-                ? `<div class="feedback-context-line">
-                    ${
-                      targetArt
-                        ? `<button type="button" class="feedback-target-link" data-jump-artifact="${escapeHtml(
-                            targetArt.id
-                          )}" data-tip="切换到此交付物">${escapeHtml(
-                            middleTruncateFilename(targetArt.title, 26)
-                          )}</button>`
-                        : ''
-                    }
-                    ${
-                      fb.contextNote
-                        ? `<span data-tip-overflow="${escapeHtml(fb.contextNote)}">${escapeHtml(
-                            middleTruncate(fb.contextNote, 28, 10)
-                          )}</span>`
-                        : ''
-                    }
-                  </div>`
-                : ''
-            }
+              ${
+                targetArt || fb.contextNote
+                  ? `<div class="feedback-context-line">
+                      ${
+                        targetArt
+                          ? `<button type="button" class="feedback-target-link" data-jump-artifact="${escapeHtml(
+                              targetArt.id
+                            )}" data-tip="切换到此交付物">${escapeHtml(
+                              middleTruncateFilename(targetArt.title, 26)
+                            )}</button>`
+                          : ''
+                      }
+                      ${
+                        fb.contextNote
+                          ? `<span data-tip-overflow="${escapeHtml(fb.contextNote)}">${escapeHtml(
+                              middleTruncate(fb.contextNote, 28, 10)
+                            )}</span>`
+                          : ''
+                      }
+                    </div>`
+                  : ''
+              }
+            </div>
 
             ${
               fb.annotatedImagePath
@@ -2992,7 +3026,7 @@ class MomusApp {
         <div class="vdt-dialog-body">
           <div class="form-section">
             <label class="form-label" for="dlg-fb-decision">验收结论</label>
-            <select id="dlg-fb-decision" class="select-compact" data-el="fb-decision" style="height:34px;width:100%;">
+            <select id="dlg-fb-decision" class="select-compact select-full" data-el="fb-decision">
               <option value="changes_requested" selected>需要修改（将任务标记为「需修改」）</option>
               <option value="comment">仅评论（不改变任务状态）</option>
               <option value="approved">验收通过（将任务标记为「已通过」）</option>

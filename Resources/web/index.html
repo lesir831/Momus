@@ -47,52 +47,54 @@
 
       <!-- Left Sidebar: Calm, Typographic Task Index -->
       <aside id="sidebar" class="sidebar" aria-label="任务列表">
-        <header class="sidebar-head">
-          <a href="/" class="brand" id="brand-home-link">
-            <span class="brand-icon" aria-hidden="true">
-              <img
-                src="/momus-ui/icons/momus-icon-64.png"
-                srcset="/momus-ui/icons/momus-icon-64.png 1x, /momus-ui/icons/momus-icon-192.png 2x"
-                alt=""
-                width="26"
-                height="26"
-              />
-            </span>
-            <span class="brand-copy">
-              <span class="brand-name">Momus</span>
-              <span class="brand-sub">交互验收工作台</span>
-            </span>
-          </a>
+        <div class="sidebar-top">
+          <header class="sidebar-head">
+            <a href="/" class="brand" id="brand-home-link">
+              <span class="brand-icon" aria-hidden="true">
+                <img
+                  src="/momus-ui/icons/momus-icon-64.png"
+                  srcset="/momus-ui/icons/momus-icon-64.png 1x, /momus-ui/icons/momus-icon-192.png 2x"
+                  alt=""
+                  width="28"
+                  height="28"
+                />
+              </span>
+              <span class="brand-copy">
+                <span class="brand-name">Momus</span>
+                <span class="brand-sub">交互验收工作台</span>
+              </span>
+            </a>
 
-          <div class="sidebar-head-actions">
-            <div class="theme-switch segmented" id="theme-switch" role="group" aria-label="外观模式">
-              <button type="button" class="seg-btn" data-theme-set="light" data-tip="浅色外观" aria-label="浅色外观">
-                <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
-                  <circle cx="8" cy="8" r="3" />
-                  <path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1" />
-                </svg>
-              </button>
-              <button type="button" class="seg-btn" data-theme-set="dark" data-tip="深色外观" aria-label="深色外观">
-                <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12.8 9.8A5.4 5.4 0 0 1 6.2 3.2a5.5 5.5 0 1 0 6.6 6.6Z" />
-                </svg>
-              </button>
+            <div class="sidebar-head-actions">
+              <div class="theme-switch segmented" id="theme-switch" role="group" aria-label="外观模式">
+                <button type="button" class="seg-btn" data-theme-set="light" data-tip="浅色外观" aria-label="浅色外观">
+                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+                    <circle cx="8" cy="8" r="3" />
+                    <path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1" />
+                  </svg>
+                </button>
+                <button type="button" class="seg-btn" data-theme-set="dark" data-tip="深色外观" aria-label="深色外观">
+                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12.8 9.8A5.4 5.4 0 0 1 6.2 3.2a5.5 5.5 0 1 0 6.6 6.6Z" />
+                  </svg>
+                </button>
+              </div>
             </div>
-          </div>
-        </header>
+          </header>
 
-        <!-- Compact Health & Live Sync Strip (click to inspect endpoints & workers) -->
-        <button type="button" class="telemetry-bar" id="telemetry-trigger" aria-haspopup="dialog" data-tip="查看服务状态与局域网地址">
-          <span class="telemetry-sync" id="sse-indicator" data-state="connecting">
-            <span class="live-dot" aria-hidden="true"></span>
-            <span id="sse-label">连接中</span>
-          </span>
-          <span class="telemetry-sep" aria-hidden="true">·</span>
-          <span class="telemetry-mem tabular" id="daemon-mem-badge">-- MB</span>
-          <span class="telemetry-chevron" aria-hidden="true">
-            <svg viewBox="0 0 14 14" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 5.5 2.5 2.5 2.5-2.5"/></svg>
-          </span>
-        </button>
+          <!-- Compact Health & Live Sync Strip (click to inspect endpoints & workers) -->
+          <button type="button" class="telemetry-bar" id="telemetry-trigger" aria-haspopup="dialog" data-tip="查看服务状态与局域网地址">
+            <span class="telemetry-sync" id="sse-indicator" data-state="connecting">
+              <span class="live-dot" aria-hidden="true"></span>
+              <span id="sse-label">连接中</span>
+            </span>
+            <span class="telemetry-sep" aria-hidden="true">·</span>
+            <span class="telemetry-mem tabular" id="daemon-mem-badge">-- MB</span>
+            <span class="telemetry-chevron" aria-hidden="true">
+              <svg viewBox="0 0 14 14" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 5.5 2.5 2.5 2.5-2.5"/></svg>
+            </span>
+          </button>
+        </div>
 
         <!-- Search + Filters -->
         <div class="sidebar-controls">
@@ -159,19 +161,25 @@
             <button type="button" class="btn btn-sm btn-secondary mobile-only" id="welcome-menu-btn">任务列表</button>
           </div>
           <div class="welcome-inner">
-            <div id="welcome-wireframe" class="welcome-art"></div>
-            <h1 class="welcome-title">准备开始验收</h1>
-            <p class="welcome-desc">
-              从左侧选择一条智能体提交的任务，即可实时远程操控 iOS 模拟器与 macOS 应用、交互式预览网页源码、查阅图片/视频/文档、上传参考附件（标注「我上传」）；支持网页元素点选/区域框选/划词批注、Markdown 与代码划线/行级批注、视频时间轴打标、PDF 页码批注与图片钉标/截图画笔工作室。
-            </p>
-            <div class="welcome-code-card">
-              <div class="welcome-code-head">
-                <span>终端提交示例</span>
-                <button type="button" class="btn btn-xs btn-ghost" id="copy-sample-cmd">复制命令</button>
+            <div class="welcome-hero">
+              <div id="welcome-wireframe" class="welcome-art"></div>
+              <div class="welcome-copy">
+                <h1 class="welcome-title">准备开始验收</h1>
+                <p class="welcome-desc">
+                  从左侧选择一条智能体提交的任务，即可实时远程操控 iOS 模拟器与 macOS 应用、交互式预览网页源码、查阅图片/视频/文档、上传参考附件（标注「我上传」）；支持网页元素点选/区域框选/划词批注、Markdown 与代码划线/行级批注、视频时间轴打标、PDF 页码批注与图片钉标/截图画笔工作室。
+                </p>
               </div>
-              <pre class="mono" id="sample-cli-cmd">momus submit --task "验收登录页交互" --web ./dist --file ./preview.png</pre>
             </div>
-            <div class="welcome-endpoints" id="welcome-endpoints"></div>
+            <div class="welcome-quickstart">
+              <div class="welcome-code-card">
+                <div class="welcome-code-head">
+                  <span>终端提交示例</span>
+                  <button type="button" class="btn btn-xs btn-ghost" id="copy-sample-cmd">复制命令</button>
+                </div>
+                <pre class="mono" id="sample-cli-cmd">momus submit --task "验收登录页交互" --web ./dist --file ./preview.png</pre>
+              </div>
+              <div class="welcome-endpoints" id="welcome-endpoints"></div>
+            </div>
           </div>
         </section>
 
@@ -229,51 +237,61 @@
             </div>
 
             <div class="task-header-actions">
-              <select id="round-select" class="select-compact round-select tabular" aria-label="选择轮次"></select>
+              <div class="toolbar-cluster">
+                <select id="round-select" class="select-compact round-select tabular" aria-label="选择轮次"></select>
+              </div>
 
-              <label class="btn btn-sm btn-secondary upload-btn" data-tip="上传参考图、设计稿或复现视频（标注为「我上传」）">
-                <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M8 10.5V3m0 0L5.2 5.8M8 3l2.8 2.8" />
-                  <path d="M3 11.5v1A1.5 1.5 0 0 0 4.5 14h7a1.5 1.5 0 0 0 1.5-1.5v-1" />
-                </svg>
-                <span>上传附件</span>
-                <input type="file" id="upload-input" multiple class="sr-only" />
-              </label>
+              <span class="toolbar-divider" aria-hidden="true"></span>
 
-              <button type="button" class="btn btn-sm btn-secondary approve-btn" id="approve-task-btn">
-                <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M3.2 8.4 6.4 11.6 12.8 4.8" />
-                </svg>
-                <span data-el="approve-label">验收通过</span>
-              </button>
+              <div class="toolbar-cluster">
+                <label class="btn btn-sm btn-secondary upload-btn" data-tip="上传参考图、设计稿或复现视频（标注为「我上传」）">
+                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M8 10.5V3m0 0L5.2 5.8M8 3l2.8 2.8" />
+                    <path d="M3 11.5v1A1.5 1.5 0 0 0 4.5 14h7a1.5 1.5 0 0 0 1.5-1.5v-1" />
+                  </svg>
+                  <span>上传附件</span>
+                  <input type="file" id="upload-input" multiple class="sr-only" />
+                </label>
 
-              <button
-                type="button"
-                class="btn btn-sm btn-ghost feedback-toggle-btn"
-                id="toggle-feedback-btn"
-                aria-pressed="true"
-                data-tip="展开或收起反馈记录栏"
-              >
-                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M2.5 3.5h11a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H6.5L3 14.2V12h-.5a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z" />
-                </svg>
-                <span class="feedback-toggle-count tabular" id="feedback-toggle-count">0</span>
-              </button>
+                <button type="button" class="btn btn-sm btn-secondary approve-btn" id="approve-task-btn">
+                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3.2 8.4 6.4 11.6 12.8 4.8" />
+                  </svg>
+                  <span data-el="approve-label">验收通过</span>
+                </button>
+              </div>
 
-              <button
-                type="button"
-                class="btn btn-sm btn-ghost icon-only"
-                id="task-more-btn"
-                aria-haspopup="menu"
-                aria-label="更多任务操作"
-                data-tip="更多操作"
-              >
-                <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
-                  <circle cx="3.5" cy="8" r="1.2" />
-                  <circle cx="8" cy="8" r="1.2" />
-                  <circle cx="12.5" cy="8" r="1.2" />
-                </svg>
-              </button>
+              <span class="toolbar-divider" aria-hidden="true"></span>
+
+              <div class="toolbar-cluster is-tight">
+                <button
+                  type="button"
+                  class="btn btn-sm btn-ghost feedback-toggle-btn"
+                  id="toggle-feedback-btn"
+                  aria-pressed="true"
+                  data-tip="展开或收起反馈记录栏"
+                >
+                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2.5 3.5h11a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H6.5L3 14.2V12h-.5a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z" />
+                  </svg>
+                  <span class="feedback-toggle-count tabular" id="feedback-toggle-count">0</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="btn btn-sm btn-ghost icon-only"
+                  id="task-more-btn"
+                  aria-haspopup="menu"
+                  aria-label="更多任务操作"
+                  data-tip="更多操作"
+                >
+                  <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
+                    <circle cx="3.5" cy="8" r="1.2" />
+                    <circle cx="8" cy="8" r="1.2" />
+                    <circle cx="12.5" cy="8" r="1.2" />
+                  </svg>
+                </button>
+              </div>
             </div>
           </header>
 

@@ -66,6 +66,8 @@ export class WebPreviewViewer {
               <span data-el="status-text">检查中…</span>
             </span>
 
+            <span class="toolbar-divider" aria-hidden="true"></span>
+
             <div class="segmented preview-mode-seg" data-el="mode-seg" role="group" aria-label="网页交互或批注模式">
               <button type="button" class="seg-btn active" data-web-mode="browse" data-label="交互浏览" data-tip="正常点击和操作网页（快捷键 V）">
                 交互浏览
@@ -75,23 +77,34 @@ export class WebPreviewViewer {
               </button>
             </div>
 
-            <div class="segmented" data-el="viewport-seg" role="group" aria-label="视口预设">
-              ${Object.entries(VIEWPORT_PRESETS)
-                .map(
-                  ([key, meta]) =>
-                    `<button type="button" class="seg-btn${key === 'fluid' ? ' active' : ''}" data-viewport="${key}" data-label="${meta.label}">${meta.label}</button>`
-                )
-                .join('')}
+            <span class="toolbar-divider" aria-hidden="true"></span>
+
+            <div class="toolbar-cluster">
+              <div class="segmented" data-el="viewport-seg" role="group" aria-label="视口预设">
+                ${Object.entries(VIEWPORT_PRESETS)
+                  .map(
+                    ([key, meta]) =>
+                      `<button type="button" class="seg-btn${key === 'fluid' ? ' active' : ''}" data-viewport="${key}" data-label="${meta.label}">${meta.label}</button>`
+                  )
+                  .join('')}
+              </div>
+              <span class="meta-chip mono tabular hidden" data-el="scale-chip">100%</span>
             </div>
-            <span class="meta-chip mono tabular hidden" data-el="scale-chip">100%</span>
           </div>
 
           <div class="toolbar-group">
-            <button type="button" class="btn btn-sm btn-ghost hidden" data-action="start-stop">启动</button>
-            <button type="button" class="btn btn-sm btn-ghost" data-action="toggle-logs">日志</button>
-            <button type="button" class="btn btn-sm btn-ghost" data-action="dom-capture" data-tip="将当前视口截成图片并在画布上画箭头/圈选">截图画图</button>
-            <button type="button" class="btn btn-sm btn-secondary" data-action="display-capture" data-tip="通过浏览器屏幕截取精确像素（适合 WebGL 或跨域资源）">屏幕截取</button>
-            <button type="button" class="btn btn-sm btn-primary" data-action="quick-annotate" data-tip="开启元素点选与划词批注模式（快捷键 A）">开始批注</button>
+            <div class="toolbar-cluster is-tight">
+              <button type="button" class="btn btn-sm btn-ghost hidden" data-action="start-stop">启动</button>
+              <button type="button" class="btn btn-sm btn-ghost" data-action="toggle-logs">日志</button>
+            </div>
+
+            <span class="toolbar-divider" aria-hidden="true"></span>
+
+            <div class="toolbar-cluster">
+              <button type="button" class="btn btn-sm btn-ghost" data-action="dom-capture" data-tip="将当前视口截成图片并在画布上画箭头/圈选">截图画图</button>
+              <button type="button" class="btn btn-sm btn-secondary" data-action="display-capture" data-tip="通过浏览器屏幕截取精确像素（适合 WebGL 或跨域资源）">屏幕截取</button>
+              <button type="button" class="btn btn-sm btn-primary" data-action="quick-annotate" data-tip="开启元素点选与划词批注模式（快捷键 A）">开始批注</button>
+            </div>
           </div>
         </div>
 
@@ -102,12 +115,15 @@ export class WebPreviewViewer {
               <button type="button" class="seg-btn active" data-subtool="element" data-label="点选元素 / 框选">点选元素 / 框选</button>
               <button type="button" class="seg-btn" data-subtool="text" data-label="划词批注">划词批注</button>
             </div>
-            <button type="button" class="btn btn-xs btn-ghost" data-action="toggle-freeze" aria-pressed="false" data-tip="冻结 CSS 动画、过渡和视频，方便选中动态状态（快捷键 F）">
-              冻结动画
-            </button>
-            <button type="button" class="btn btn-xs btn-ghost active" data-action="toggle-pins" aria-pressed="true" data-tip="显示或隐藏页面上的序号标记（快捷键 H）">
-              显示标记
-            </button>
+            <span class="toolbar-divider" aria-hidden="true"></span>
+            <div class="toolbar-cluster is-tight">
+              <button type="button" class="btn btn-xs btn-ghost" data-action="toggle-freeze" aria-pressed="false" data-tip="冻结 CSS 动画、过渡和视频，方便选中动态状态（快捷键 F）">
+                冻结动画
+              </button>
+              <button type="button" class="btn btn-xs btn-ghost active" data-action="toggle-pins" aria-pressed="true" data-tip="显示或隐藏页面上的序号标记（快捷键 H）">
+                显示标记
+              </button>
+            </div>
           </div>
           <div class="wa-subbar-hint" data-el="wa-hint">
             单击选中元素 · 拖拽框选区域 · ⌘+点击多选 · ↑/↓ 切换父子层级 · 按住 Alt 临时点击网页
@@ -595,8 +611,8 @@ export class WebPreviewViewer {
       return;
     }
 
-    const availW = Math.max(240, this.els.stage.clientWidth - 40);
-    const availH = Math.max(240, this.els.stage.clientHeight - 40);
+    const availW = Math.max(240, this.els.stage.clientWidth - 48);
+    const availH = Math.max(240, this.els.stage.clientHeight - 48);
     const scale = Math.min(1, availW / preset.width, availH / preset.height);
     this.viewportScale = scale;
 

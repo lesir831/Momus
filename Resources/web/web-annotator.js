@@ -1055,8 +1055,8 @@ export class WebAnnotator {
     if (!this.composerEl || !this.composerSession) return;
     const panel = this.composerEl;
     const anchor = this.getComposerAnchorScreenRect();
-    const pad = 14;
-    const gap = 10;
+    const pad = 16;
+    const gap = 8;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
 

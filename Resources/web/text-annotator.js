@@ -473,16 +473,16 @@ export class TextHighlightAnnotator {
     };
 
     const position = () => {
-      const pad = 14;
+      const pad = 16;
       const pr = el.getBoundingClientRect();
       const pw = pr.width || 340;
       const ph = pr.height || 220;
       const left = Math.max(pad, Math.min(window.innerWidth - pw - pad, anchorRect.left));
       const roomBelow = window.innerHeight - anchorRect.bottom - pad;
       const top =
-        roomBelow >= ph + 10
-          ? anchorRect.bottom + 10
-          : Math.max(pad, anchorRect.top - ph - 10);
+        roomBelow >= ph + 8
+          ? anchorRect.bottom + 8
+          : Math.max(pad, anchorRect.top - ph - 8);
       el.style.left = `${Math.round(left)}px`;
       el.style.top = `${Math.round(top)}px`;
     };
